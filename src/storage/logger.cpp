@@ -3,6 +3,7 @@
  */
 
 #include "logger.h"
+#include "log_rotation_logic.h"
 
 #include "../fs_compat.h"
 #include <ArduinoJson.h>
@@ -103,37 +104,56 @@ void buildLogFilename(char* buffer, size_t bufferSize) {
 
 void enforceRotation() {
   LOG_I("Logger: Checking for log rotation...");
-  
+
   File root = LittleFS.open(LOG_FILE_PREFIX);
   if (!root || !root.isDirectory()) {
     return;
   }
 
-  std::vector<String> logFiles;
+  struct LogCandidate {
+    String path;
+    LogRotationLogic::FileStamp stamp;
+  };
+  std::vector<LogCandidate> candidates;
   File file = root.openNextFile();
   while (file) {
     String name = file.name();
     if (!file.isDirectory() && name.endsWith(LOG_FILE_EXT)) {
-      // LittleFS file.name() может возвращать полный путь или только имя
-      if (!name.startsWith(LOG_FILE_PREFIX)) {
-          logFiles.push_back(String(LOG_FILE_PREFIX) + name);
-      } else {
-          logFiles.push_back(name);
+      LogCandidate candidate;
+      candidate.path = name.startsWith(LOG_FILE_PREFIX)
+                           ? name
+                           : String(LOG_FILE_PREFIX) + name;
+      candidate.stamp.modified = static_cast<uint64_t>(file.getLastWrite());
+      candidate.stamp.bytes = static_cast<uint32_t>(file.size());
+      candidate.stamp.tag = static_cast<uint32_t>(candidates.size());
+      for (size_t i = 0; i < name.length(); ++i) {
+        const char c = name.charAt(i);
+        if (c >= '0' && c <= '9') {
+          candidate.stamp.tieBreaker =
+              candidate.stamp.tieBreaker * 10ULL + static_cast<uint64_t>(c - '0');
+        }
       }
+      candidates.push_back(candidate);
     }
     file = root.openNextFile();
   }
   root.close();
 
-  // Сортировка по имени (формат ГГГГММДД_ЧЧММСС обеспечивает хронологический порядок)
-  std::sort(logFiles.begin(), logFiles.end());
-
-  if (logFiles.size() >= LOG_MAX_FILES) {
-    int toDelete = logFiles.size() - LOG_MAX_FILES + 1;
-    LOG_I("Logger: Rotation needed, deleting %d old files", toDelete);
-    for (int i = 0; i < toDelete; ++i) {
-      LOG_I("Logger: Deleting %s", logFiles[i].c_str());
-      LittleFS.remove(logFiles[i]);
+  std::vector<LogRotationLogic::FileStamp> stamps;
+  stamps.reserve(candidates.size());
+  for (const auto& candidate : candidates) stamps.push_back(candidate.stamp);
+  const size_t evictions = LogRotationLogic::selectEvictions(
+      stamps.data(), stamps.size(), LOG_MAX_FILES, LOG_MAX_TOTAL_BYTES);
+  if (evictions > 0) {
+    LOG_I("Logger: Rotation needed, deleting %u old files", static_cast<unsigned>(evictions));
+    for (const auto& stamp : stamps) {
+      if (!stamp.evict) continue;
+      if (stamp.tag >= candidates.size()) continue;
+      const String& path = candidates[stamp.tag].path;
+      LOG_I("Logger: Deleting %s", path.c_str());
+      if (!LittleFS.remove(path)) {
+        LOG_W("Logger: Could not delete %s", path.c_str());
+      }
     }
   }
 }
@@ -428,11 +448,10 @@ void startSession() {
   }
 
   // Ротация перед созданием нового файла (Analysis Step 15)
-  enforceRotation();
-
   sessionStart = millis();
   lastFlushMs = sessionStart;
   currentFilename[0] = '\0';
+  enforceRotation();
 
   buildLogFilename(currentFilename, sizeof(currentFilename));
   currentLogFile = LittleFS.open(currentFilename, FILE_WRITE);
@@ -443,9 +462,11 @@ void startSession() {
     return;
   }
 
-  currentLogFile.println("timestamp,t_cube,t_col_bot,t_col_top,t_reflux,t_tsa,"
-                         "t_water_in,t_water_out,"
-                         "p_cube,p_atm,abv,power,speed,volume,state,event");
+  if (currentLogFile.println("timestamp,t_cube,t_col_bot,t_col_top,t_reflux,t_tsa,"
+                             "t_water_in,t_water_out,"
+                             "p_cube,p_atm,abv,power,speed,volume,state,event") == 0) {
+    LOG_E("Logger: Failed to write header to %s", currentFilename);
+  }
 
   LOG_I("Logger: Session started -> %s", currentFilename);
 }
@@ -478,7 +499,10 @@ void writeData(const SystemState& state) {
            state.pump.speedMlPerHour, state.pump.totalVolumeMl,
            static_cast<int>(state.rectPhase));
 
-  currentLogFile.println(line);
+  if (currentLogFile.println(line) == 0) {
+    LOG_W("Logger: Failed to write telemetry line");
+    return;
+  }
 
   if (millis() - lastFlushMs > 10000) {
     currentLogFile.flush();
@@ -495,7 +519,10 @@ void log(const LogEvent& event) {
     const uint32_t timestamp = sessionStart > 0 ? millis() - sessionStart : 0;
     snprintf(line, sizeof(line), "%lu,,,,,,,,,,,,,%d,%s", static_cast<unsigned long>(timestamp),
              event.level, event.message);
-    currentLogFile.println(line);
+    if (currentLogFile.println(line) == 0) {
+      LOG_W("Logger: Failed to write event line");
+      return;
+    }
     // Флеш на каждое событие — это запись во флеш-память прямо в
     // управляющем цикле. Копим и сбрасываем раз в секунду, аварии
     // (level >= 1) пишем сразу.

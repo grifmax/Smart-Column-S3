@@ -11,7 +11,7 @@
 // ВЕРСИЯ ПРОШИВКИ
 // =============================================================================
 
-#define FIRMWARE_VERSION "2.6.31"
+#define FIRMWARE_VERSION "2.6.32"
 #define FW_NAME "Smart-Column-S3"
 #define FW_VERSION FIRMWARE_VERSION
 #define FW_DATE __DATE__
@@ -382,6 +382,7 @@
 #define LOG_FILE_EXT ".csv"
 #define LOG_MAX_SIZE_BYTES 1048576 // 1 МБ на файл
 #define LOG_MAX_FILES 10
+#define LOG_MAX_TOTAL_BYTES (2UL * 1024UL * 1024UL)
 
 // =============================================================================
 // СЕТЬ
