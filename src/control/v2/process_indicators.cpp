@@ -152,23 +152,31 @@ ProcessIndicatorsV2 ProcessIndicatorsEngineV2::evaluate(const SystemState& state
         (columnBottomAvailable && state.temps.columnBottom >= 78.0f);
 
     const float pressureRatio = clamp01(safeDivide(state.pressure.cube, settings.safety.pressureMaxMmHg, 0.0f));
-    const float pressureTrendRatio = clamp01(safeDivide(absf(out.pressureRateMmHgPerMin),
-                                                        settings.safety.pressureRiseRateMmHgMin, 0.0f));
+    // Keep blocking indicators on the same policy as Safety: when pressure
+    // control is disabled, pressure must not hold phase transitions through
+    // floodRisk/stability. Telemetry values remain visible for diagnostics.
+    const bool pressurePolicyActive = settings.rectParams.pressureControlEnabled;
+    const float pressureTrendRatio = pressurePolicyActive
+        ? clamp01(safeDivide(absf(out.pressureRateMmHgPerMin),
+                             settings.safety.pressureRiseRateMmHgMin, 0.0f))
+        : 0.0f;
     const float coolingPenalty = clamp01(safeDivide(-out.coolingMarginC, 10.0f, 0.0f));
     const float coolingReserve = clamp01(safeDivide(out.coolingMarginC, 8.0f, 0.0f));
-    out.pressureStable =
-        out.pressureSensorAvailable &&
-        absf(out.pressureRateMmHgPerMin) <=
-            clampRange(settings.safety.pressureRiseRateMmHgMin * 0.35f, 0.3f, 20.0f);
-    out.floodRisk = clamp01(pressureRatio * 0.55f + pressureTrendRatio * 0.30f + coolingPenalty * 0.15f);
+    out.pressureStable = !pressurePolicyActive ||
+        (out.pressureSensorAvailable && absf(out.pressureRateMmHgPerMin) <=
+            clampRange(settings.safety.pressureRiseRateMmHgMin * 0.35f, 0.3f, 20.0f));
+    out.floodRisk = clamp01((pressurePolicyActive ? pressureRatio * 0.55f : 0.0f) +
+                            pressureTrendRatio * 0.30f + coolingPenalty * 0.15f);
     const float floodReserve = clamp01(1.0f - out.floodRisk);
     const float pressureConfidence =
         out.pressureStable ? 1.0f : clamp01(1.0f - pressureTrendRatio);
     const float freshnessConfidence = out.sensorFreshnessOk ? 1.0f : 0.0f;
 
     const float topDriftPenalty = clamp01(absf(out.topTempRateCPerMin) / 1.0f);
-    const float pressureDriftPenalty = clamp01(absf(out.pressureRateMmHgPerMin) /
-                                               clampRange(settings.safety.pressureRiseRateMmHgMin, 1.0f, 200.0f));
+    const float pressureDriftPenalty = pressurePolicyActive
+        ? clamp01(absf(out.pressureRateMmHgPerMin) /
+                  clampRange(settings.safety.pressureRiseRateMmHgMin, 1.0f, 200.0f))
+        : 0.0f;
     const float coolingDriftPenalty = clamp01(safeDivide(5.0f - out.coolingMarginC, 5.0f, 0.0f));
     out.stabilityIndex =
         clamp01(1.0f - (topDriftPenalty * 0.45f + pressureDriftPenalty * 0.35f + coolingDriftPenalty * 0.20f));
