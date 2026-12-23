@@ -77,17 +77,27 @@ bool updatePzemSampleWatchdog(uint32_t nowMs, const PowerData &power) {
 }
 
 void writeBooster(bool enabled) {
+    static bool initialized = false;
+    static bool lastEnabled = false;
+    if (initialized && enabled == lastEnabled) return;
     digitalWrite(PIN_SSR_HEATER, enabled ? HIGH : LOW);
+    initialized = true;
+    lastEnabled = enabled;
 }
 
 #if PIN_HEATER_SAFETY_RELAY >= 0
 static bool safetyRelayEnergized = false;
+static bool safetyRelayOutputInitialized = false;
 
 void writeSafetyRelay(bool energized) {
+    if (safetyRelayOutputInitialized && energized == safetyRelayEnergized) {
+        return;
+    }
     const uint8_t level = energized ? HEATER_SAFETY_RELAY_ACTIVE_LEVEL
                                     : (HEATER_SAFETY_RELAY_ACTIVE_LEVEL ? LOW : HIGH);
     digitalWrite(PIN_HEATER_SAFETY_RELAY, level);
     safetyRelayEnergized = energized;
+    safetyRelayOutputInitialized = true;
 }
 #else
 void writeSafetyRelay(bool) {}

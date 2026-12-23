@@ -305,6 +305,12 @@ void start(float mlPerHour) {
         stop();
         return;
     }
+    // Gateway calls start() on every control tick to refresh the setpoint.
+    // Once running this is only a speed update, not a new pin initialization.
+    if (running) {
+        setSpeed(mlPerHour);
+        return;
+    }
 
     if (isDemoHardwareSuppressed()) {
         running = true;
@@ -330,6 +336,9 @@ void start(float mlPerHour) {
 }
 
 void stop() {
+    if (!running) {
+        return;
+    }
     if (isDemoHardwareSuppressed()) {
         running = false;
         currentSpeedMlH = 0.0f;
@@ -366,6 +375,7 @@ void setSpeed(float mlPerHour) {
     }
 
     if (isDemoHardwareSuppressed()) {
+        if (currentSpeedMlH == mlPerHour) return;
         currentSpeedMlH = mlPerHour;
         appliedSpeedMlH = mlPerHour;
         targetStepsPerSec = 0.0f;
@@ -373,13 +383,18 @@ void setSpeed(float mlPerHour) {
         return;
     }
 
+    bool changed = false;
     if (lockPump(portMAX_DELAY)) {
         syncMotionLocked(micros());
-        setTargetSpeedLocked(mlPerHour);
+        const float newTarget = clampStepsPerSec(mlPerHourToStepsPerSec(mlPerHour));
+        changed = fabsf(newTarget - targetStepsPerSec) > 0.001f;
+        if (changed) setTargetSpeedLocked(mlPerHour);
         unlockPump();
     }
 
-    LOG_D("Pump: Speed changed to %.1f ml/h target", currentSpeedMlH);
+    if (changed) {
+        LOG_D("Pump: Speed changed to %.1f ml/h target", currentSpeedMlH);
+    }
 }
 
 float getSpeed() {
