@@ -12,6 +12,7 @@
 #include "../live_chart_history.h"
 #include "control/fsm.h"
 #include "control/rect_takeoff.h"
+#include "control/watt_control.h"
 #include "drivers/display.h"
 #include "drivers/sensors.h"
 #include "drivers/valves.h"
@@ -85,6 +86,7 @@ void broadcastState(const SystemState &state) {
   fastDoc["voltage"] = state.power.voltage;
   fastDoc["current"] = state.power.current;
   fastDoc["power"] = state.power.power;
+  fastDoc["heaterOverrideActive"] = WattControl::isOverrideActive();
   fastDoc["energy"] = state.power.energy;
   fastDoc["frequency"] = state.power.frequency;
   fastDoc["pf"] = state.power.powerFactor;
@@ -226,6 +228,7 @@ void broadcastState(const SystemState &state) {
   doc["voltage"] = state.power.voltage;
   doc["current"] = state.power.current;
   doc["power"] = state.power.power;
+  doc["heaterOverrideActive"] = WattControl::isOverrideActive();
   doc["energy"] = state.power.energy;
   doc["frequency"] = state.power.frequency;
   doc["pf"] = state.power.powerFactor;

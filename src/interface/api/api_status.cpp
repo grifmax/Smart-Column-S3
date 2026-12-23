@@ -14,6 +14,7 @@
 #include "drivers/valves.h"
 #include "interface/cloud_tunnel.h"
 #include "control/state_snapshot.h"
+#include "control/watt_control.h"
 #include "interface/webserver_shared.h"
 #include "profiles.h"
 
@@ -349,6 +350,7 @@ void registerStatusApiRoutes(AsyncWebServer &server) {
     power["safetyRelayAvailable"] = heaterDiag.safetyRelayAvailable;
     power["safetyRelayEnergized"] = heaterDiag.safetyRelayEnergized;
     power["closedLoopActive"] = heaterDiag.closedLoopActive;
+    power["overrideActive"] = WattControl::isOverrideActive();
     power["zeroCrossSeen"] = heaterDiag.zeroCrossSeen;
     power["zeroCrossCount"] = heaterDiag.zeroCrossCount;
     power["triacFireCount"] = heaterDiag.triacFireCount;

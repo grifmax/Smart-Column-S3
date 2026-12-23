@@ -540,6 +540,7 @@ export function updateRuntimeStateFromStatus(data) {
         if (data.power.setW !== undefined) s.power.setW = toFinite(data.power.setW, s.power.setW);
         if (data.power.errorW !== undefined) s.power.errorW = toFinite(data.power.errorW, s.power.errorW);
         if (data.power.closedLoopActive !== undefined) s.power.closedLoopActive = Boolean(data.power.closedLoopActive);
+        if (data.power.overrideActive !== undefined) s.power.overrideActive = Boolean(data.power.overrideActive);
     }
     if (data.hydrometer && typeof data.hydrometer === 'object') {
         if (data.hydrometer.abv !== undefined) s.hydrometer.abv = toFinite(data.hydrometer.abv, s.hydrometer.abv);
@@ -638,10 +639,12 @@ export function updateRuntimeStateFromWs(data) {
         if (data.power.setW !== undefined) s.power.setW = toFinite(data.power.setW, s.power.setW);
         if (data.power.errorW !== undefined) s.power.errorW = toFinite(data.power.errorW, s.power.errorW);
         if (data.power.closedLoopActive !== undefined) s.power.closedLoopActive = Boolean(data.power.closedLoopActive);
+        if (data.power.overrideActive !== undefined) s.power.overrideActive = Boolean(data.power.overrideActive);
     } else if (data.power !== undefined) {
         s.power.power = toFinite(data.power, s.power.power);
     }
     if (data.pzem_ok !== undefined) s.power.available = Boolean(data.pzem_ok);
+    if (data.heaterOverrideActive !== undefined) s.power.overrideActive = Boolean(data.heaterOverrideActive);
     if (data.abv !== undefined) s.hydrometer.abv = toFinite(data.abv, s.hydrometer.abv);
     if (data.abv_valid !== undefined) s.hydrometer.valid = Boolean(data.abv_valid);
     if (data.pump_speed !== undefined) s.pump.speedMlH = toFinite(data.pump_speed, s.pump.speedMlH);

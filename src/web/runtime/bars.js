@@ -213,12 +213,23 @@ function renderRectTakeoffDetails(container, rectification) {
         { label: 'Готовность', value: routingReady ? 'маршрут готов' : 'переключение' }
     ];
 
+    const power = runtimeMonitorState?.power || {};
+    const setPowerW = Math.max(0, toFinite(power.setW, toFinite(power.power, 0)));
+    const overrideActive = Boolean(power.overrideActive);
     container.innerHTML = cards.map((card) => `
         <div class="operator-stat">
             <span class="operator-stat-label">${runtimeEscapeHtml(card.label)}</span>
             <strong class="operator-stat-value">${runtimeEscapeHtml(card.value)}</strong>
         </div>
-    `).join('');
+    `).join('') + `
+        <button class="operator-edit-tile ${overrideActive ? 'is-override' : ''}" type="button"
+            onclick="openRuntimeEditModal('rect-power', this)" data-edit-param="rect-power"
+            title="${overrideActive ? 'Активен ручной override мощности. Введите -1, чтобы вернуть фазное управление.' : 'Мощность задаётся фазным профилем. Нажмите, чтобы установить ручной override.'}">
+            <span class="operator-edit-label">Мощность${overrideActive ? ' • РУЧНОЙ OVERRIDE' : ' • авто'}</span>
+            <strong id="rect-power-display">${setPowerW.toFixed(0)} Вт</strong>
+            <span class="control-inline-hint">${overrideActive ? 'Введите -1 для возврата к фазам' : 'Нажмите для ручного override'}</span>
+        </button>
+    `;
 }
 
 function renderPressureIndicators(state, indicators) {
@@ -2781,6 +2792,8 @@ export function renderModeRuntimeCard() {
     });
     if (manualEl) {
         if (mode === MODE_MANUAL) {
+            const duplicateRectPower = manualEl.querySelector('[data-edit-param="rect-power"]');
+            if (duplicateRectPower) duplicateRectPower.style.display = 'none';
             manualEl.style.display = 'grid';
         } else if (mode === MODE_DIST) {
             renderDistillationRuntimeActions(
