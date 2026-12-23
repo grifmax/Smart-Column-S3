@@ -11,7 +11,7 @@
 // ВЕРСИЯ ПРОШИВКИ
 // =============================================================================
 
-#define FIRMWARE_VERSION "2.6.24"
+#define FIRMWARE_VERSION "2.6.25"
 #define FW_NAME "Smart-Column-S3"
 #define FW_VERSION FIRMWARE_VERSION
 #define FW_DATE __DATE__
@@ -350,6 +350,7 @@
 #define RECT_ROUTING_SETTLING_MS_DEFAULT 1500UL
 #define RECT_ROUTING_RETARGET_MIN_MS_DEFAULT 3000UL
 #define RECT_SR_CONTROL_CYCLE_SEC 60UL
+#define RECT_HEADS_PROGRESS_TIMEOUT_MS (10UL * 60UL * 1000UL)
 #define PROFILE_BARO_CORRECTION_STRENGTH 0.5f
 #define PROFILE_BARO_CORRECTION_MAX_SHIFT_C 0.35f
 

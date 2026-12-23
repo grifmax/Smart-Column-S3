@@ -2,6 +2,7 @@
 #include "../fsm.h"
 #include "../rect_takeoff.h"
 #include "../rect_takeoff_logic.h"
+#include "../rect_progress_logic.h"
 #include "../power_command_gateway.h"
 #include "../../drivers/heater.h"
 #include "../../drivers/valves.h"
@@ -34,6 +35,8 @@ static uint32_t heatingActiveMs = 0;
 static uint32_t heatingLastTickMs = 0;
 static ControlV2::RectificationPressureRuntimeV2 pressureControlRuntime;
 static bool pressureEmergencyStopActive = false;
+static RectProgressLogic::HeadsProgressState headsProgress;
+static uint32_t headsProgressLastTickMs = 0;
 
 uint8_t getPhasePowerPercent(const RectParams& params, RectPhase phase,
                              uint8_t fallbackPercent) {
@@ -367,6 +370,8 @@ void initSession(SystemState& state, const Settings& settings) {
     heatingLastTickMs = 0;
     pressureControlRuntime = ControlV2::RectificationPressureRuntimeV2{};
     pressureEmergencyStopActive = false;
+    headsProgress = RectProgressLogic::HeadsProgressState{};
+    headsProgressLastTickMs = 0;
     state.rectBodyContainerIndex = 0;
     state.rectBodyContainerVolumeMl = 0.0f;
     state.rectBodyContainerStartVolumeMl = 0.0f;
@@ -590,6 +595,26 @@ void update(SystemState& state, const Settings& settings) {
             const float activeHeadsTarget =
                 recoveryHeads ? state.rectResume.extraHeadsTargetMl
                               : headsTargetMl;
+            const uint32_t headsProgressDt =
+                headsProgressLastTickMs == 0
+                    ? 0
+                    : now - headsProgressLastTickMs;
+            headsProgressLastTickMs = now;
+            if (RectProgressLogic::updateHeadsProgress(
+                    headsProgress, headsCollected, headsProgressDt,
+                    RECT_HEADS_PROGRESS_TIMEOUT_MS)) {
+                LOG_E("FSM: HEADS has no volume progress for %lu ms (%.1f ml); "
+                      "pausing safely",
+                      static_cast<unsigned long>(headsProgress.activeMs),
+                      headsCollected);
+                MQTT::publishNotification(
+                    "Отбор голов остановлен",
+                    "Нет прироста объёма голов. Проверьте окно отбора, насос и "
+                    "клапаны, затем продолжите вручную.",
+                    "warning");
+                FSM::pause(state);
+                break;
+            }
             if (activeHeadsTarget > 0.0f &&
                 headsCollected >= activeHeadsTarget) {
                 if (recoveryHeads) {
@@ -768,7 +793,8 @@ void update(SystemState& state, const Settings& settings) {
                 const bool cubeThresholdReached =
                     state.temps.valid[TEMP_CUBE] &&
                     state.temps.cube >= pressureAdjustedCubeTemp(
-                        RECT_CUBE_BODY_TO_TAILS_BASE_C, state);
+                        RECT_CUBE_BODY_TO_TAILS_BASE_C, state,
+                        settings.rectParams.baroCorrectionEnabled);
 
                 if (settings.rectParams.usePbMode == 0) {
                     if (bodyReferenceReady &&
@@ -844,7 +870,8 @@ void update(SystemState& state, const Settings& settings) {
                     ControlV2::ReasonCodeV2::RC_TAILS_TARGET_REACHED;
             } else if (state.temps.valid[TEMP_CUBE] &&
                        state.temps.cube >= pressureAdjustedCubeTemp(
-                           RECT_CUBE_FINISH_BASE_C, state)) {
+                           RECT_CUBE_FINISH_BASE_C, state,
+                           settings.rectParams.baroCorrectionEnabled)) {
                 tailsExitReason =
                     ControlV2::ReasonCodeV2::RC_TAILS_TARGET_REACHED;
             }

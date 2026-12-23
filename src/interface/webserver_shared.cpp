@@ -16,6 +16,7 @@
 #include "control/cooling_pwm_logic.h"
 #include "control/power_command_gateway.h"
 #include "control/rect_takeoff.h"
+#include "control/rect_validation_logic.h"
 #include "control/v2/reason_codes.h"
 #include "control/v2/safety_policy.h"
 #include "drivers/sensors.h"
@@ -1730,6 +1731,13 @@ bool buildProcessPreflight(JsonDocument &doc, Mode mode, const char *modeStr,
     }
 
     String takeoffBackendDetail;
+    if (!RectValidationLogic::isValidSrRatioConfig(
+            rect.refluxMode == RectRefluxMode::SR_RATIO, rect.srRatio)) {
+      addItem("rect-reflux", "danger", "Флегмовое число",
+              "Для режима SR_RATIO задайте коэффициент больше 0. При нулевом "
+              "коэффициенте окно отбора всегда закрыто и фаза голов не завершится.",
+              true);
+    }
     if (!RectTakeoff::validateBackendConfiguration(rect.takeoffBackendType,
                                                    &takeoffBackendDetail)) {
       addItem("rect-takeoff", "danger", "Исполнитель отбора",

@@ -2,6 +2,7 @@
 
 #include "interface/editable_field_descriptors.h"
 #include "interface/webserver_shared.h"
+#include "control/rect_validation_logic.h"
 #include "storage/nvs_manager.h"
 
 namespace {
@@ -457,6 +458,13 @@ void registerModeSettingsApiRoutes(AsyncWebServer &server) {
         }
         if (updated.autonomousPauseSec >= updated.autonomousCycleSec) {
           updated.autonomousPauseSec = updated.autonomousCycleSec - 1;
+        }
+        if (!RectValidationLogic::isValidSrRatioConfig(
+                updated.refluxMode == RectRefluxMode::SR_RATIO,
+                updated.srRatio)) {
+          sendJsonError(request, 400,
+                        "SR_RATIO requires srRatio greater than 0");
+          return;
         }
 
         if (fractionsUpdated) {
