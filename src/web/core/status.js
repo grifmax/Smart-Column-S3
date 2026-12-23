@@ -30,6 +30,7 @@ import { formatProcessPhase, formatUptime } from './utils.js';
 import { addLog } from './logs.js';
 import { updateProcessNotifications } from '../runtime/process-notifications.js';
 import { updateContainerChangeModal } from '../runtime/container-change-modal.js';
+import { updateSafetyModal } from '../runtime/safety-modal.js';
 import { showNotification } from './notifications.js';
 import { syncStirrerUi } from '../settings/equipment.js';
 import { syncMonitorGaugeVisibility } from '../ui/monitor-gauges.js';
@@ -242,6 +243,7 @@ export function updateUIFromStatus(data) {
     updateRuntimeStateFromStatus(data);
     updateContainerChangeModal(data);
     handleFractionProgramConfirmation(data);
+    updateSafetyModal(data);
     syncMonitorGaugeVisibility();
     syncOperatorViewAuto();
     updateProcessNotifications();

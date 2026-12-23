@@ -1,3 +1,9 @@
+## [2.6.35] - 2026-12-24
+
+### Fixed
+
+- B-10 (ревью 2.6.21): `updateSafetyModal(data)` вызывается не только из WebSocket-пути, но и из общего `updateUIFromStatus()` после REST polling/cloud-proxy. Аварийная модалка с кнопками ack/reset теперь обновляется и вне активного WebSocket. (deepseek)
+
 ## [2.6.34] - 2026-12-24
 
 ### Fixed
