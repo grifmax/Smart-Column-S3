@@ -3,6 +3,7 @@
 #include <math.h>
 #include "../drivers/heater.h"
 #include "power_command_gateway.h"
+#include "baro_correction_logic.h"
 #include "watt_control.h"
 #include "v2/safety_supervisor.h"
 
@@ -30,9 +31,11 @@ float getAtmosphereHpa(const SystemState& state) {
     return RECT_PRESSURE_STD_HPA;
 }
 
-float pressureAdjustedCubeTemp(float baseTempC, const SystemState& state) {
-    const float hpa = getAtmosphereHpa(state);
-    return baseTempC + (hpa - RECT_PRESSURE_STD_HPA) * RECT_TEMP_COMP_C_PER_HPA;
+float pressureAdjustedCubeTemp(float baseTempC, const SystemState& state,
+                               bool baroCorrectionEnabled) {
+    return BaroCorrectionLogic::adjustedCubeTemp(
+        baseTempC, getAtmosphereHpa(state), baroCorrectionEnabled,
+        RECT_PRESSURE_STD_HPA, RECT_TEMP_COMP_C_PER_HPA);
 }
 
 float estimateChargeAbvPercent(const SystemState& state) {

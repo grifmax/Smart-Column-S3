@@ -9,7 +9,8 @@ namespace FSM {
     float clampFloat(float v, float vmin, float vmax);
     float getWaterAutoStartTempC(const Settings& settings);
     float getAtmosphereHpa(const SystemState& state);
-    float pressureAdjustedCubeTemp(float baseTempC, const SystemState& state);
+    float pressureAdjustedCubeTemp(float baseTempC, const SystemState& state,
+                                   bool baroCorrectionEnabled = true);
     float estimateChargeAbvPercent(const SystemState& state);
     uint16_t getConfiguredHeaterPowerWatts(const Settings& settings);
 
