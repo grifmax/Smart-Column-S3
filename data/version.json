@@ -1,10 +1,10 @@
 {
-  "version": "2.6.35",
-  "firmwareVersion": "2.6.35",
-  "gitCommit": "89e41286cc8795ded312ff85a1bbbfbf09fb476f",
+  "version": "2.6.36",
+  "firmwareVersion": "2.6.36",
+  "gitCommit": "b8b568fb37840414b4ca565726fab6031791090c",
   "gitDirty": true,
   "buildDate": "Dec 24 2026",
-  "buildTime": "01:16:14",
-  "buildTimestamp": 1798064174,
+  "buildTime": "01:16:45",
+  "buildTimestamp": 1798064205,
   "builder": "esbuild"
 }

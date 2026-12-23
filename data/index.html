@@ -10,7 +10,7 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.6.35">
+    <link rel="stylesheet" href="style.css?v=2.6.36">
 <link rel="stylesheet" href="schemes-animation.css">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#2196f3">
@@ -244,7 +244,7 @@
                                                     onclick="zoomScheme(-1)"
                                                     style="width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: bold; border-radius: 4px; background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--text-primary); cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">-</button>
                                             </div>
-                                            <object data="schemes/column-tesla.svg?v=2.6.35" type="image/svg+xml"
+                                            <object data="schemes/column-tesla.svg?v=2.6.36" type="image/svg+xml"
                                                 class="operator-scheme" id="main-scheme-svg"
                                                 style="transition: transform 0.2s ease-out; transform-origin: center center;"></object>
                                         </div>
@@ -996,7 +996,9 @@
                                                           value="0" oninput="updatePump(this.value)">
                                                   </div>
                                               </div>
-                                            <div class="control-subsection">
+                                            <!-- These legacy manual-profile fields are not sent to the controller.
+                                                 Hidden until the backend applies them (B-07); use mrect-* below. -->
+                                            <div class="control-subsection" hidden aria-hidden="true" style="display: none;">
                                                 <div class="control-subsection-title">Параметры ручной ректификации
                                                 </div>
                                                 <div class="control-form-grid">
@@ -4007,9 +4009,8 @@
         </div>
     </div>
 
-    <script src="app.js?v=2.6.35"></script>
+    <script src="app.js?v=2.6.36"></script>
     <script src="manual-rect-integration.js?v=2.4.175"></script>
 </body>
 
 </html>
-
