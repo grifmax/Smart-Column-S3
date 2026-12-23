@@ -144,6 +144,7 @@ export let runtimeMonitorState = {
         baroPreview: {},
         effectiveTemperaturesPreview: {}
     },
+    fractionProgram: null,
     v2: {
         available: false,
         lifecycle: 'idle',

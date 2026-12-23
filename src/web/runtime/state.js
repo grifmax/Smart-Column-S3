@@ -1,4 +1,4 @@
-﻿import { runtimeMonitorState, resolveMode, plannedAbvUserSet, plannedAbvPercent, setPlannedAbvPercent } from '../globals.js';
+import { runtimeMonitorState, resolveMode, plannedAbvUserSet, plannedAbvPercent, setPlannedAbvPercent } from '../globals.js';
 import { toFinite, normalizeAbvPercent, clampPercent } from './helpers.js';
 
 const DEFAULT_HEATER_POWER_W = 3000;
@@ -589,6 +589,9 @@ export function updateRuntimeStateFromStatus(data) {
     if (data.distillation && typeof data.distillation === 'object') {
         s.distillation = { ...s.distillation, ...data.distillation };
     }
+    if (data.fractionProgram && typeof data.fractionProgram === 'object') {
+        s.fractionProgram = { ...(s.fractionProgram || {}), ...data.fractionProgram };
+    }
     if (data.nbk && typeof data.nbk === 'object') {
         s.nbk = { ...s.nbk, ...data.nbk };
     }
@@ -672,6 +675,9 @@ export function updateRuntimeStateFromWs(data) {
     }
     if (data.distillation && typeof data.distillation === 'object') {
         s.distillation = { ...s.distillation, ...data.distillation };
+    }
+    if (data.fractionProgram && typeof data.fractionProgram === 'object') {
+        s.fractionProgram = { ...(s.fractionProgram || {}), ...data.fractionProgram };
     }
     if (data.nbk && typeof data.nbk === 'object') {
         s.nbk = { ...s.nbk, ...data.nbk };

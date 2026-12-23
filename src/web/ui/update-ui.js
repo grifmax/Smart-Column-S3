@@ -6,7 +6,7 @@ import { renderModeRuntimeCard } from '../runtime/bars.js';
 import { updateMiniChart } from './mini-chart.js';
 import { updateInteractiveScheme } from './scheme.js';
 import { updateLandingUi } from './landing.js';
-import { updateButtonStates } from '../core/status.js';
+import { updateButtonStates, handleFractionProgramConfirmation } from '../core/status.js';
 import { formatUptime } from '../core/utils.js';
 import { addLog } from '../core/logs.js';
 import { renderAbvValue } from '../runtime/abv.js';
@@ -21,6 +21,7 @@ export function updateUI(data) {
     let phaseText = undefined;
     updateRuntimeStateFromWs(data);
     updateContainerChangeModal(data);
+    handleFractionProgramConfirmation(data);
     syncMonitorGaugeVisibility();
     updateProcessNotifications();
 

@@ -63,7 +63,7 @@ let fractionConfirmationKey = '';
 let fractionConfirmationInFlight = false;
 let fractionNextInFlight = false;
 
-function handleFractionProgramConfirmation(data = {}) {
+export function handleFractionProgramConfirmation(data = {}) {
     const fractionProgram = data.fractionProgram && typeof data.fractionProgram === 'object'
         ? data.fractionProgram
         : {};
@@ -82,7 +82,10 @@ function handleFractionProgramConfirmation(data = {}) {
         requireInteraction: true
     });
 
-    if (!window.confirm(`${prompt}\n\nStart routing and collection?`)) return;
+    if (!window.confirm(`${prompt}\n\nStart routing and collection?`)) {
+        fractionConfirmationKey = '';
+        return;
+    }
     fractionConfirmationInFlight = true;
     fetch('/api/fraction-program/confirm', { method: 'POST' })
         .then(async (response) => {
@@ -128,8 +131,20 @@ export async function requestFractionProgramNext() {
     }
 }
 
+export async function confirmFractionProgram() {
+    try {
+        const response = await fetch('/api/fraction-program/confirm', { method: 'POST' });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+        addLog('Fraction routing confirmed', 'success');
+    } catch (error) {
+        addLog(`Fraction confirmation failed: ${error.message}`, 'error');
+    }
+}
+
 if (typeof window !== 'undefined') {
     window.requestFractionProgramNext = requestFractionProgramNext;
+    window.confirmFractionProgram = confirmFractionProgram;
 }
 
 // ============================================================================
@@ -168,7 +183,6 @@ export async function loadStatus() {
 
 
         const data = await response.json();
-        handleFractionProgramConfirmation(data);
         setIsConnected(true);
         updateConnectionStatus(true);
 
@@ -227,6 +241,7 @@ export function updateUIFromStatus(data) {
     let phaseText = '-';
     updateRuntimeStateFromStatus(data);
     updateContainerChangeModal(data);
+    handleFractionProgramConfirmation(data);
     syncMonitorGaugeVisibility();
     syncOperatorViewAuto();
     updateProcessNotifications();

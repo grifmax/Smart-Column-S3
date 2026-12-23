@@ -2501,16 +2501,17 @@ function renderDistillationRuntimeActions(container, state, fractionProgram) {
 
     const paused = Boolean(state.paused);
     const idle = resolveMode(state.mode, state.modeStr) === MODE_IDLE;
+    const waiting = Boolean(fractionProgram?.waitingForConfirmation);
     const canAdvance = Boolean(fractionProgram?.active) &&
-        Boolean(fractionProgram?.allowManualAdvance) &&
-        !Boolean(fractionProgram?.waitingForConfirmation);
+        Boolean(fractionProgram?.allowManualAdvance);
+    const action = waiting ? 'confirmFractionProgram()' : 'requestFractionProgramNext()';
 
     container.innerHTML = `
         <button class="btn ${paused ? 'btn-success' : 'btn-warning'}" type="button" onclick="${paused ? 'resumeProcess()' : 'pauseProcess()'}" data-runtime-action="${paused ? 'resume' : 'pause'}" ${idle ? 'disabled' : ''}>
             ${paused ? 'Продолжить' : 'Пауза'}
         </button>
-        <button class="btn btn-secondary" type="button" onclick="requestFractionProgramNext()" data-runtime-action="next-fraction" ${canAdvance ? '' : 'disabled'}>
-            Следующая фракция
+        <button class="btn btn-secondary" type="button" onclick="${action}" data-runtime-action="${waiting ? 'confirm-fraction' : 'next-fraction'}" ${canAdvance ? '' : 'disabled'}>
+            ${waiting ? 'Подтвердить фракцию' : 'Следующая фракция'}
         </button>
         <button class="btn btn-danger" type="button" onclick="stopProcess()" data-runtime-action="stop" ${idle ? 'disabled' : ''}>
             Остановить
