@@ -8,6 +8,7 @@
 
 #include "fsm.h"
 #include "power_command_gateway.h"
+#include "alarm_priority_logic.h"
 #include "runtime_metrics.h"
 #include "rate_estimator_logic.h"
 #include "sensor_freshness_logic.h"
@@ -541,15 +542,8 @@ void check(SystemState& state, const Settings& settings) {
             return;
         }
         
-        if (state.currentAlarm.type == AlarmType::SENSOR_FAILURE && state.mode == Mode::IDLE) {
-            // В IDLE режиме мы просто сбрасываем флаг ошибки, чтобы не блокировать систему,
-            // но логируем это только один раз при возникновении.
-            clearCurrentAlarm(state);
-            state.safetyOk = true;
-            PowerCommandGateway::clearSafetyTrip();
-            xSemaphoreGive(g_safetyMutex);
-            return;
-        }
+        // Защёлкнутая авария датчика требует явного подтверждения оператором.
+        // Автоочистка по одному лишь режиму IDLE скрывала бы причину аварии.
         forceSafeOutputs();
         xSemaphoreGive(g_safetyMutex);
         return;
@@ -715,10 +709,16 @@ void check(SystemState& state, const Settings& settings) {
 
         if (!areRequiredSensorsAvailable(state, blockingSensorFailure, now)) {
             ControlRuntimeMetrics::recordStaleSensorCheck();
-            alarmType = AlarmType::SENSOR_FAILURE;
-            alarmLevel = AlarmLevel::CRITICAL;
-            snprintf(alarmMessage, sizeof(alarmMessage), "Критическая ошибка датчиков: %s",
-                     missingSensors[0] != '\0' ? missingSensors : "обязательные датчики");
+            if (AlarmPriorityLogic::mayReplacePrimaryAlarm(emergencyStop)) {
+                // Do not overwrite a higher-priority primary alarm (vapor
+                // breakthrough, water overheat, column flood, etc.) with the
+                // secondary sensor message merely because samples are stale
+                // while outputs are already stopped.
+                alarmType = AlarmType::SENSOR_FAILURE;
+                alarmLevel = AlarmLevel::CRITICAL;
+                snprintf(alarmMessage, sizeof(alarmMessage), "Критическая ошибка датчиков: %s",
+                         missingSensors[0] != '\0' ? missingSensors : "обязательные датчики");
+            }
 
             if (state.mode == Mode::IDLE) {
                 if (!sensorAlarmLogged) {
