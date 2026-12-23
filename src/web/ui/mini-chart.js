@@ -28,6 +28,14 @@ function hasSeriesData(series) {
     return Array.isArray(series) && series.some((value) => value !== null);
 }
 
+// Device timestamps are 32-bit milliseconds. Use modulo subtraction so a
+// sample taken just before the wrap remains a few seconds old, not a future one.
+export function deviceSampleAgeMs(deviceNowMs, sampleMs) {
+    const now = Number(deviceNowMs) >>> 0;
+    const sample = Number(sampleMs) >>> 0;
+    return (now - sample) >>> 0;
+}
+
 function rebuildMiniChartSeries() {
     if (!miniChart) return;
 
@@ -88,7 +96,7 @@ async function loadMiniChartHistory() {
         minutePoints.forEach((point) => {
             const sampleMs = Number(point?.ms || 0);
             const clientTs = deviceNowMs > 0
-                ? (Date.now() - Math.max(0, deviceNowMs - sampleMs))
+                ? (Date.now() - deviceSampleAgeMs(deviceNowMs, sampleMs))
                 : Date.now();
             timestamps.push(clientTs);
             cube.push(normalizeProcessTemperature(getHistoryPointNumber(point, 'cube', 't_cube')));

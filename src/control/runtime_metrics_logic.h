@@ -4,6 +4,15 @@
 
 namespace ControlRuntimeMetricsLogic {
 
+inline void incrementSaturating(uint32_t& counter) {
+  if (counter != UINT32_MAX) ++counter;
+}
+
+inline void addSaturating(uint32_t& counter, uint32_t amount) {
+  if (amount > UINT32_MAX - counter) counter = UINT32_MAX;
+  else counter += amount;
+}
+
 struct Snapshot {
   uint32_t cycleCount = 0;
   uint32_t lastCycleUs = 0;
@@ -39,23 +48,23 @@ struct Snapshot {
 
 inline void recordCycle(Snapshot &snapshot, uint32_t durationUs,
                         uint32_t gapUs) {
-  ++snapshot.cycleCount;
+  incrementSaturating(snapshot.cycleCount);
   snapshot.lastCycleUs = durationUs;
   if (durationUs > snapshot.maxCycleUs) snapshot.maxCycleUs = durationUs;
   if (gapUs > snapshot.maxCycleGapUs) snapshot.maxCycleGapUs = gapUs;
   if (durationUs <= 1000) {
-    ++snapshot.cyclesLe1Ms;
+    incrementSaturating(snapshot.cyclesLe1Ms);
   } else if (durationUs <= 5000) {
-    ++snapshot.cyclesLe5Ms;
+    incrementSaturating(snapshot.cyclesLe5Ms);
   } else if (durationUs <= 10000) {
-    ++snapshot.cyclesLe10Ms;
+    incrementSaturating(snapshot.cyclesLe10Ms);
   } else {
-    ++snapshot.cyclesGt10Ms;
+    incrementSaturating(snapshot.cyclesGt10Ms);
   }
 }
 
 inline void recordControlBatch(Snapshot &snapshot, uint32_t durationUs) {
-  ++snapshot.controlBatchCount;
+  incrementSaturating(snapshot.controlBatchCount);
   snapshot.lastControlBatchUs = durationUs;
   if (durationUs > snapshot.maxControlBatchUs) {
     snapshot.maxControlBatchUs = durationUs;
@@ -64,8 +73,8 @@ inline void recordControlBatch(Snapshot &snapshot, uint32_t durationUs) {
 
 inline void recordControlCommandBatch(Snapshot &snapshot, uint32_t durationUs,
                                       uint32_t commandsProcessed) {
-  ++snapshot.controlCommandBatchCount;
-  snapshot.controlCommandsProcessed += commandsProcessed;
+  incrementSaturating(snapshot.controlCommandBatchCount);
+  addSaturating(snapshot.controlCommandsProcessed, commandsProcessed);
   snapshot.lastControlCommandBatchUs = durationUs;
   if (durationUs > snapshot.maxControlCommandBatchUs) {
     snapshot.maxControlCommandBatchUs = durationUs;
@@ -74,8 +83,8 @@ inline void recordControlCommandBatch(Snapshot &snapshot, uint32_t durationUs,
 
 inline void recordOutputCommandBatch(Snapshot &snapshot, uint32_t durationUs,
                                      uint32_t commandsProcessed) {
-  ++snapshot.outputCommandBatchCount;
-  snapshot.outputCommandsProcessed += commandsProcessed;
+  incrementSaturating(snapshot.outputCommandBatchCount);
+  addSaturating(snapshot.outputCommandsProcessed, commandsProcessed);
   snapshot.lastOutputCommandBatchUs = durationUs;
   if (durationUs > snapshot.maxOutputCommandBatchUs) {
     snapshot.maxOutputCommandBatchUs = durationUs;
@@ -89,10 +98,10 @@ inline uint32_t sampleAgeMs(uint32_t nowMs, uint32_t sampleAtMs,
 
 inline void recordSafetyTrip(Snapshot &snapshot, uint32_t sampleAgeMs,
                              uint32_t outputStopUs) {
-  ++snapshot.safetyTripCount;
+  incrementSaturating(snapshot.safetyTripCount);
   snapshot.lastSafetySampleAgeMs = sampleAgeMs;
   if (sampleAgeMs != UINT32_MAX) {
-    ++snapshot.safetySampleAgeKnownCount;
+    incrementSaturating(snapshot.safetySampleAgeKnownCount);
   }
   if (sampleAgeMs != UINT32_MAX &&
       sampleAgeMs > snapshot.maxSafetySampleAgeMs) {
@@ -105,15 +114,15 @@ inline void recordSafetyTrip(Snapshot &snapshot, uint32_t sampleAgeMs,
 }
 
 inline void recordRepeatedSafetyTrip(Snapshot &snapshot) {
-  ++snapshot.repeatedSafetyTripCount;
+  incrementSaturating(snapshot.repeatedSafetyTripCount);
 }
 
 inline void recordStaleSensorCheck(Snapshot &snapshot) {
-  ++snapshot.staleSensorCheckCount;
+  incrementSaturating(snapshot.staleSensorCheckCount);
 }
 
 inline void recordSnapshotCopy(Snapshot &snapshot, uint32_t durationUs) {
-  ++snapshot.snapshotCopyCount;
+  incrementSaturating(snapshot.snapshotCopyCount);
   snapshot.lastSnapshotCopyUs = durationUs;
   if (durationUs > snapshot.maxSnapshotCopyUs) {
     snapshot.maxSnapshotCopyUs = durationUs;
