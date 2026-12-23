@@ -287,6 +287,15 @@ void registerModeSettingsApiRoutes(AsyncWebServer &server) {
             root["params"].is<JsonObject>() ? root["params"].as<JsonObject>()
                                             : root;
 
+        // Rectification parameters are read by the control task every tick.
+        // Editing them in-place from the network task races with that reader;
+        // changing reflux mode/percentages mid-run also leaves targets stale.
+        if (g_state.mode != Mode::IDLE) {
+          sendJsonError(request, 409,
+                        "Rectification settings can only be changed in IDLE");
+          return;
+        }
+
         RectParams updated = g_settings.rectParams;
         bool fractionsUpdated = false;
 
