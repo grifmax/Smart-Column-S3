@@ -1,255 +1,14 @@
 /**
- * Интеграция функционала ручной ректификации
- * Подключается после app.js
+ * Legacy-интеграция настроек ручной ректификации (нижняя панель mrect-*).
+ * Модалка смены тары теперь живёт в собранном app.js (runtime/container-change-modal.js).
  */
 
-// Импорт модулей (ES6 modules не поддерживаются в текущем билде, используем глобальные функции)
-
-// Инициализация при загрузке страницы
 document.addEventListener('DOMContentLoaded', function() {
-    console.log('[Manual Rect] Initializing...');
-
-    // Инициализация настроек ручной ректификации
+    console.log('[Manual Rect] Initializing settings...');
     if (typeof initManualRectSettings === 'function') {
         initManualRectSettings();
-        console.log('[Manual Rect] Settings initialized');
     }
-
-    // Запуск мониторинга состояния
-    startContainerChangeMonitoring();
 });
-
-// Глобальная переменная для отслеживания состояния
-let lastContainerChangeState = null;
-
-/**
- * Запуск мониторинга состояния смены тары
- */
-function startContainerChangeMonitoring() {
-    console.log('[Manual Rect] Container change monitoring started');
-
-    // Проверяем состояние каждые 2 секунды
-    setInterval(checkContainerChangeState, 2000);
-}
-
-/**
- * Проверка состояния смены тары через API статуса
- */
-async function checkContainerChangeState() {
-    try {
-        const response = await fetch('/api/status');
-        if (!response.ok) {
-            return;
-        }
-
-        const status = await response.json();
-
-        // Проверяем, находимся ли мы в режиме MANUAL_RECT
-        if (status.mode !== 'MANUAL_RECT' && status.modeStr !== 'MANUAL_RECT') {
-            // Если модальное окно открыто, закрываем его
-            if (lastContainerChangeState) {
-                hideContainerChangeModal();
-                lastContainerChangeState = null;
-            }
-            return;
-        }
-
-        // Проверяем флаг manualRectContainerChangePending
-        const isPending = status.manualRectContainerChangePending === true;
-        const pendingPhaseStr = status.manualRectPendingPhaseStr ||
-                                getPhaseName(status.manualRectPendingPhase);
-
-        // Если состояние изменилось с false на true - показываем модальное окно
-        if (isPending && !lastContainerChangeState) {
-            console.log('[Manual Rect] Container change pending:', pendingPhaseStr);
-            showContainerChangeModal(pendingPhaseStr);
-            lastContainerChangeState = true;
-        }
-
-        // Если состояние изменилось с true на false - скрываем модальное окно
-        if (!isPending && lastContainerChangeState) {
-            console.log('[Manual Rect] Container change completed');
-            hideContainerChangeModal();
-            lastContainerChangeState = false;
-        }
-
-    } catch (e) {
-        console.error('[Manual Rect] Failed to check container change state:', e);
-    }
-}
-
-/**
- * Получить название фазы по номеру
- */
-function getPhaseName(phase) {
-    const phaseNames = {
-        0: 'IDLE',
-        1: 'Головы',
-        2: 'Тело',
-        3: 'Хвосты'
-    };
-    return phaseNames[phase] || 'Неизвестная фракция';
-}
-
-/**
- * Показать модальное окно смены тары
- */
-function showContainerChangeModal(pendingPhaseStr) {
-    // Если функция из модуля доступна, используем её
-    if (typeof window.showContainerChangeModal === 'function') {
-        window.showContainerChangeModal(pendingPhaseStr);
-        return;
-    }
-
-    // Иначе создаём модальное окно вручную
-    let modal = document.querySelector('.container-change-modal');
-    if (modal) {
-        return; // Уже показано
-    }
-
-    modal = document.createElement('div');
-    modal.className = 'modal-overlay container-change-modal';
-    modal.innerHTML = `
-        <div class="modal-dialog">
-            <div class="modal-header">
-                <h3>🚨 Смена тары</h3>
-            </div>
-            <div class="modal-body">
-                <p class="modal-alert"><strong>⚠️ Отбор остановлен!</strong></p>
-                <p class="modal-text">
-                    Целевой объем фракции достигнут.<br>
-                    Смените тару для следующей фракции: <strong>${pendingPhaseStr}</strong>
-                </p>
-                <p class="modal-instruction">
-                    После смены тары нажмите кнопку "Подтвердить" для продолжения отбора.
-                </p>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-primary" id="confirm-container-btn">
-                    ✅ Подтвердить смену тары
-                </button>
-            </div>
-        </div>
-    `;
-
-    document.body.appendChild(modal);
-
-    // Обработчик кнопки подтверждения
-    const confirmBtn = modal.querySelector('#confirm-container-btn');
-    if (confirmBtn) {
-        confirmBtn.addEventListener('click', confirmContainerChange);
-    }
-
-    // Звуковой сигнал
-    playContainerChangeSound();
-}
-
-/**
- * Скрыть модальное окно смены тары
- */
-function hideContainerChangeModal() {
-    // Если функция из модуля доступна, используем её
-    if (typeof window.hideContainerChangeModal === 'function') {
-        window.hideContainerChangeModal();
-        return;
-    }
-
-    const modal = document.querySelector('.container-change-modal');
-    if (modal) {
-        modal.remove();
-    }
-}
-
-/**
- * Подтвердить смену тары
- */
-async function confirmContainerChange() {
-    const confirmBtn = document.querySelector('#confirm-container-btn');
-    if (confirmBtn) {
-        confirmBtn.disabled = true;
-        confirmBtn.textContent = '⏳ Подтверждение...';
-    }
-
-    try {
-        const response = await fetch('/api/process/manual-rect/confirm-container', {
-            method: 'POST'
-        });
-
-        const result = await response.json();
-
-        if (response.ok && result.success) {
-            hideContainerChangeModal();
-
-            // Показываем уведомление
-            if (typeof addLog === 'function') {
-                addLog('✅ Смена тары подтверждена. Отбор возобновлён.', 'info');
-            } else {
-                alert('✅ Смена тары подтверждена. Отбор возобновлён.');
-            }
-
-            // Обновить статус
-            if (typeof loadStatus === 'function') {
-                setTimeout(() => loadStatus(), 500);
-            }
-        } else {
-            throw new Error(result.message || 'Unknown error');
-        }
-    } catch (e) {
-        console.error('[Manual Rect] Failed to confirm container change:', e);
-        alert('❌ Ошибка подтверждения: ' + e.message);
-
-        // Восстановить кнопку
-        if (confirmBtn) {
-            confirmBtn.disabled = false;
-            confirmBtn.textContent = '✅ Подтвердить смену тары';
-        }
-    }
-}
-
-/**
- * Воспроизвести звуковой сигнал
- */
-function playContainerChangeSound() {
-    try {
-        // Простой звуковой сигнал через Web Audio API
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioContext.createOscillator();
-        const gainNode = audioContext.createGain();
-
-        oscillator.connect(gainNode);
-        gainNode.connect(audioContext.destination);
-
-        oscillator.frequency.value = 800; // Частота 800 Hz
-        oscillator.type = 'sine';
-
-        gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
-
-        oscillator.start(audioContext.currentTime);
-        oscillator.stop(audioContext.currentTime + 0.5);
-
-        // Второй звуковой сигнал через 0.6 секунды
-        setTimeout(() => {
-            const oscillator2 = audioContext.createOscillator();
-            const gainNode2 = audioContext.createGain();
-
-            oscillator2.connect(gainNode2);
-            gainNode2.connect(audioContext.destination);
-
-            oscillator2.frequency.value = 1000; // Частота 1000 Hz
-            oscillator2.type = 'sine';
-
-            gainNode2.gain.setValueAtTime(0.3, audioContext.currentTime);
-            gainNode2.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
-
-            oscillator2.start(audioContext.currentTime);
-            oscillator2.stop(audioContext.currentTime + 0.5);
-        }, 600);
-
-    } catch (e) {
-        console.warn('[Manual Rect] Failed to play sound:', e);
-    }
-}
 
 /**
  * Инициализация настроек ручной ректификации
@@ -353,7 +112,6 @@ async function saveManualRectSettings() {
         fractionChangeSoundEnabled: document.getElementById('mrect-sound-enabled').checked
     };
 
-    // Валидация
     if (settings.headsPowerW < 100 || settings.headsPowerW > 10000) {
         alert('❌ Мощность голов должна быть от 100 до 10000 Вт');
         return;
@@ -386,8 +144,6 @@ async function saveManualRectSettings() {
 
         if (response.ok && result.success) {
             alert('✅ Настройки сохранены');
-
-            // Логируем в системный журнал
             if (typeof addLog === 'function') {
                 addLog('Настройки ручной ректификации сохранены', 'info');
             }
@@ -400,10 +156,5 @@ async function saveManualRectSettings() {
     }
 }
 
-// Экспорт функций в глобальную область
 window.initManualRectSettings = initManualRectSettings;
-window.showContainerChangeModal = showContainerChangeModal;
-window.hideContainerChangeModal = hideContainerChangeModal;
-window.confirmContainerChange = confirmContainerChange;
-
-console.log('[Manual Rect] Integration module loaded');
+console.log('[Manual Rect] Legacy settings integration loaded');

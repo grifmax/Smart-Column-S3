@@ -47,6 +47,16 @@ void broadcastState(const SystemState &state) {
   fastDoc["phase"] = static_cast<int>(state.rectPhase);
   fastDoc["phaseStr"] = getPhaseString(state.rectPhase);
   StateCoreJson::fill(fastDoc.as<JsonObject>(), state);
+  if (state.mode == Mode::MANUAL_RECT) {
+    fastDoc["manualRectContainerChangePending"] =
+        state.manualRectContainerChangePending;
+    if (state.manualRectContainerChangePending) {
+      fastDoc["manualRectPendingPhase"] =
+          static_cast<int>(state.manualRectPendingPhase);
+      fastDoc["manualRectPendingPhaseStr"] =
+          getPhaseString(state.manualRectPendingPhase);
+    }
+  }
   JsonObject fastAlarm = fastDoc["alarm"].to<JsonObject>();
   fillAlarmJson(fastAlarm, state, g_settings);
   JsonObject fastV2 = fastDoc["v2"].to<JsonObject>();
@@ -178,6 +188,16 @@ void broadcastState(const SystemState &state) {
   doc["phase"] = static_cast<int>(state.rectPhase);
   doc["phaseStr"] = getPhaseString(state.rectPhase);
   StateCoreJson::fill(doc.as<JsonObject>(), state);
+  if (state.mode == Mode::MANUAL_RECT) {
+    doc["manualRectContainerChangePending"] =
+        state.manualRectContainerChangePending;
+    if (state.manualRectContainerChangePending) {
+      doc["manualRectPendingPhase"] =
+          static_cast<int>(state.manualRectPendingPhase);
+      doc["manualRectPendingPhaseStr"] =
+          getPhaseString(state.manualRectPendingPhase);
+    }
+  }
   JsonObject alarm = doc["alarm"].to<JsonObject>();
   fillAlarmJson(alarm, state, g_settings);
   JsonObject v2 = doc["v2"].to<JsonObject>();

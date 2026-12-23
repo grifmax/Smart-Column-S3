@@ -1,7 +1,7 @@
 {
-  "version": "2.4.177",
-  "buildDate": "Nov 14 2026",
-  "buildTime": "20:17:04",
-  "buildTimestamp": 1794676624,
+  "version": "2.6.23",
+  "buildDate": "Dec 24 2026",
+  "buildTime": "00:46:18",
+  "buildTimestamp": 1798062378,
   "builder": "esbuild"
 }

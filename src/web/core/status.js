@@ -29,6 +29,7 @@ import { updateCloudUiFromStatus } from '../cloud/cloud-config.js';
 import { formatProcessPhase, formatUptime } from './utils.js';
 import { addLog } from './logs.js';
 import { updateProcessNotifications } from '../runtime/process-notifications.js';
+import { updateContainerChangeModal } from '../runtime/container-change-modal.js';
 import { showNotification } from './notifications.js';
 import { syncStirrerUi } from '../settings/equipment.js';
 import { syncMonitorGaugeVisibility } from '../ui/monitor-gauges.js';
@@ -225,6 +226,7 @@ export async function loadStatus() {
 export function updateUIFromStatus(data) {
     let phaseText = '-';
     updateRuntimeStateFromStatus(data);
+    updateContainerChangeModal(data);
     syncMonitorGaugeVisibility();
     syncOperatorViewAuto();
     updateProcessNotifications();

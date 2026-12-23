@@ -1,4 +1,4 @@
-﻿import { updateMemoryStats } from '../core/memory.js';
+import { updateMemoryStats } from '../core/memory.js';
 import { setCurrentMode, setCurrentPaused, getModeLabel, getModeCssClass, maxHeaterPower } from '../globals.js';
 import { updateRuntimeStateFromWs } from '../runtime/state.js';
 import { getEffectiveAbvForCalculations } from '../runtime/abv.js';
@@ -13,12 +13,14 @@ import { renderAbvValue } from '../runtime/abv.js';
 import { updateKpiStrip } from './kpi-strip.js';
 import { updateSafetyModal } from '../runtime/safety-modal.js';
 import { updateProcessNotifications } from '../runtime/process-notifications.js';
+import { updateContainerChangeModal } from '../runtime/container-change-modal.js';
 import { syncStirrerUi } from '../settings/equipment.js';
 import { syncMonitorGaugeVisibility } from './monitor-gauges.js';
 
 export function updateUI(data) {
     let phaseText = undefined;
     updateRuntimeStateFromWs(data);
+    updateContainerChangeModal(data);
     syncMonitorGaugeVisibility();
     updateProcessNotifications();
 

@@ -1,18 +1,24 @@
 /**
- * Модальное окно смены тары для ручной ректификации
+ * Модальное окно смены тары для ручной ректификации.
+ * Управляется общим состоянием статуса (REST polling и WebSocket).
  */
+
+import { resolveContainerChangeAction } from './container-change-state.js';
 
 let containerChangeModal = null;
 let soundPlayed = false;
 
 export function showContainerChangeModal(pendingPhaseStr) {
-    // Если окно уже показано, не показываем повторно
     if (containerChangeModal) {
+        const label = containerChangeModal.querySelector('#container-change-phase');
+        if (label) label.textContent = String(pendingPhaseStr || 'Следующая фракция');
         return;
     }
 
     const modal = document.createElement('div');
     modal.className = 'modal-overlay container-change-modal';
+    modal.setAttribute('role', 'alertdialog');
+    modal.setAttribute('aria-modal', 'true');
     modal.innerHTML = `
         <div class="modal-dialog">
             <div class="modal-header">
@@ -22,7 +28,7 @@ export function showContainerChangeModal(pendingPhaseStr) {
                 <p class="modal-alert"><strong>⚠️ Отбор остановлен!</strong></p>
                 <p class="modal-text">
                     Целевой объем фракции достигнут.<br>
-                    Смените тару для следующей фракции: <strong>${pendingPhaseStr}</strong>
+                    Смените тару для следующей фракции: <strong id="container-change-phase"></strong>
                 </p>
                 <p class="modal-instruction">
                     После смены тары нажмите кнопку "Подтвердить" для продолжения отбора.
@@ -35,15 +41,14 @@ export function showContainerChangeModal(pendingPhaseStr) {
             </div>
         </div>
     `;
-
+    const phaseLabel = modal.querySelector('#container-change-phase');
+    phaseLabel.textContent = String(pendingPhaseStr || 'Следующая фракция');
     document.body.appendChild(modal);
     containerChangeModal = modal;
 
-    // Обработчик кнопки подтверждения
     const confirmBtn = modal.querySelector('#confirm-container-btn');
     confirmBtn.addEventListener('click', confirmContainerChange);
 
-    // Звуковой сигнал
     if (!soundPlayed) {
         playContainerChangeSound();
         soundPlayed = true;
@@ -54,7 +59,17 @@ export function hideContainerChangeModal() {
     if (containerChangeModal) {
         containerChangeModal.remove();
         containerChangeModal = null;
-        soundPlayed = false;
+    }
+    soundPlayed = false;
+}
+
+/** Применить действие, вычисленное из полного статуса или WS-кадра. */
+export function updateContainerChangeModal(data) {
+    const resolved = resolveContainerChangeAction(data);
+    if (resolved.action === 'show') {
+        showContainerChangeModal(resolved.phaseLabel);
+    } else if (resolved.action === 'hide') {
+        hideContainerChangeModal();
     }
 }
 
@@ -69,32 +84,24 @@ async function confirmContainerChange() {
         const response = await fetch('/api/process/manual-rect/confirm-container', {
             method: 'POST'
         });
-
-        const result = await response.json();
-
+        const result = await response.json().catch(() => ({}));
         if (response.ok && result.success) {
             hideContainerChangeModal();
-
-            // Показываем уведомление
-            if (window.addLog) {
+            if (typeof window.addLog === 'function') {
                 window.addLog('✅ Смена тары подтверждена. Отбор возобновлён.', 'info');
-            } else {
-                alert('✅ Смена тары подтверждена. Отбор возобновлён.');
             }
-
-            // Обновить статус
-            if (window.loadStatus) {
-                setTimeout(() => window.loadStatus(), 500);
+            if (typeof window.loadStatus === 'function') {
+                window.loadStatus();
             }
         } else {
-            throw new Error(result.message || 'Unknown error');
+            throw new Error(result.error || result.message || `HTTP ${response.status}`);
         }
     } catch (e) {
         console.error('Failed to confirm container change:', e);
-        alert('❌ Ошибка подтверждения: ' + e.message);
-
-        // Восстановить кнопку
-        if (confirmBtn) {
+        if (typeof window.addLog === 'function') {
+            window.addLog(`❌ Ошибка подтверждения смены тары: ${e.message}`, 'error');
+        }
+        if (confirmBtn && confirmBtn.isConnected) {
             confirmBtn.disabled = false;
             confirmBtn.textContent = '✅ Подтвердить смену тары';
         }
@@ -103,46 +110,25 @@ async function confirmContainerChange() {
 
 function playContainerChangeSound() {
     try {
-        // Простой звуковой сигнал через Web Audio API
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioContext.createOscillator();
-        const gainNode = audioContext.createGain();
-
-        oscillator.connect(gainNode);
-        gainNode.connect(audioContext.destination);
-
-        oscillator.frequency.value = 800; // Частота 800 Hz
-        oscillator.type = 'sine';
-
-        gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
-        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
-
-        oscillator.start(audioContext.currentTime);
-        oscillator.stop(audioContext.currentTime + 0.5);
-
-        // Второй звуковой сигнал через 0.6 секунды
-        setTimeout(() => {
-            const oscillator2 = audioContext.createOscillator();
-            const gainNode2 = audioContext.createGain();
-
-            oscillator2.connect(gainNode2);
-            gainNode2.connect(audioContext.destination);
-
-            oscillator2.frequency.value = 1000; // Частота 1000 Hz
-            oscillator2.type = 'sine';
-
-            gainNode2.gain.setValueAtTime(0.3, audioContext.currentTime);
-            gainNode2.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
-
-            oscillator2.start(audioContext.currentTime);
-            oscillator2.stop(audioContext.currentTime + 0.5);
-        }, 600);
-
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return;
+        const audioContext = new AudioCtor();
+        const pulse = (frequency, delayMs) => {
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            oscillator.frequency.value = frequency;
+            oscillator.type = 'sine';
+            const start = audioContext.currentTime + delayMs / 1000;
+            gainNode.gain.setValueAtTime(0.3, start);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, start + 0.5);
+            oscillator.start(start);
+            oscillator.stop(start + 0.5);
+        };
+        pulse(800, 0);
+        pulse(1000, 600);
     } catch (e) {
-        console.warn('Failed to play sound:', e);
+        console.warn('Failed to play container change sound:', e);
     }
 }
-
-// Экспорт для использования из других модулей
-window.showContainerChangeModal = showContainerChangeModal;
-window.hideContainerChangeModal = hideContainerChangeModal;
