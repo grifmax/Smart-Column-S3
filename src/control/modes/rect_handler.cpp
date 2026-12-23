@@ -277,8 +277,9 @@ bool isActiveCollectionContainerLevelReached(const Settings& settings) {
 void pauseForActiveBodyContainerLevel(SystemState& state,
                                       uint8_t containerCount,
                                       float bodyCollectedMl) {
-    RectTakeoff::stop();
-    state.paused = true;
+    // Единая пауза FSM: снимает нагрев и отбор, запускает компенсацию
+    // таймеров фазы при последующем resume.
+    ::FSM::pause(state);
     state.rectBodyContainerLevelReached = true;
 
     const uint8_t activeContainer = state.rectBodyContainerIndex + 1;
@@ -304,8 +305,7 @@ void pauseForActiveBodyContainerLevel(SystemState& state,
 }
 
 void pauseForHeadsContainerLevel(SystemState& state) {
-    RectTakeoff::stop();
-    state.paused = true;
+    ::FSM::pause(state);
     state.rectHeadsContainerLevelReached = true;
     MQTT::publishNotification(
         "Уровень ёмкости голов",
@@ -767,11 +767,12 @@ void update(SystemState& state, const Settings& settings) {
             if (containerCount > 1 &&
                 state.rectBodyContainerIndex + 1 < containerCount &&
                 state.rectBodyContainerVolumeMl >= perContainerTarget) {
-                RectTakeoff::stop();
+                // Ditto: use FSM pause so heater is removed and phase timers
+                // are shifted by the whole container-change wait on resume.
+                ::FSM::pause(state);
                 ++state.rectBodyContainerIndex;
                 state.rectBodyContainerVolumeMl = 0.0f;
                 state.rectBodyContainerStartVolumeMl = bodyCollected;
-                state.paused = true;
                 state.rectBodyContainerChangePending = true;
                 const String containerMessage =
                     String("Установите ёмкость ") +
