@@ -1,3 +1,9 @@
+## [2.6.38] - 2026-12-24
+
+### Fixed
+
+- M-04 (ревью 2.6.21): `readControlStats()` восстанавливает `pressureRateAbsSum` как `pressureRateAvg × pressureSamples`, поэтому повторные load/save истории больше не уменьшают среднюю скорость давления. Объём и средняя скорость фазы в `status_adapter` преобразуются в `uint16_t` с насыщением (70 000 → 65 535, отрицательное/NaN → 0) вместо обрезки по модулю; `pump.totalSteps` насыщается в `INT32_MAX/MIN`. Добавлены native-тесты round-trip и границ. (deepseek)
+
 ## [2.6.37] - 2026-12-24
 
 ### Fixed

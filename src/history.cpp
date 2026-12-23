@@ -110,11 +110,12 @@ void readControlStats(JsonObjectConst obj, ControlStatsLogic::Stats& stats) {
     stats.coolingMarginMin = obj["coolingMarginMin"] | 0.0f;
     stats.coolingSeen = HistoryJsonKeys::contains(obj, "coolingMarginMin");
 
-    stats.pressureRateAbsSum = obj["pressureRateAvg"] | 0.0f;
     stats.pressureRateAbsMax = obj["pressureRateMax"] | 0.0f;
     stats.pressureMarginMin = obj["pressureMarginMin"] | 0.0f;
     stats.pressureSeen = HistoryJsonKeys::contains(obj, "pressureMarginMin");
     stats.pressureSamples = stats.durationSec;
+    ControlStatsLogic::restorePressureRateAverage(
+        stats, obj["pressureRateAvg"] | 0.0f);
 }
 
 } // namespace

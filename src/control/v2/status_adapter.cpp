@@ -13,6 +13,7 @@
 #include "../fsm_utils.h"
 #include "../power_command_gateway.h"
 #include "../rect_takeoff.h"
+#include "../numeric_saturation_logic.h"
 #include "safety_supervisor.h"
 #include "transition_logger.h"
 
@@ -852,10 +853,11 @@ void recordCompletedPhase(Mode mode, uint16_t phaseId, ReasonCodeV2 reasonCode,
     phase.duration = durationSec;
     phase.startTemp = g_prevPhaseStartTempC;
     phase.endTemp = getRepresentativePhaseTemp(state);
-    phase.volume = static_cast<uint16_t>(phaseVolumeMl);
+    phase.volume = NumericSaturationLogic::toUint16Saturating(phaseVolumeMl);
     phase.avgSpeed =
         (durationSec > 0 && phaseVolumeMl > 0.0f)
-            ? static_cast<uint16_t>((phaseVolumeMl * 3600.0f) / durationSec)
+            ? NumericSaturationLogic::toUint16Saturating(
+                  (phaseVolumeMl * 3600.0f) / durationSec)
             : 0;
     phase.reasonCode = reasonCodeToString(reasonCode);
     if (operatorMessage != nullptr && operatorMessage[0] != '\0') {

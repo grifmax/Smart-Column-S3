@@ -268,6 +268,12 @@ inline float pressureRateAvg(const Stats &stats) {
              : 0.0f;
 }
 
+// History stores only the average. Restore the internal sum so loading and
+// re-saving does not divide the value by the sample count a second time.
+inline void restorePressureRateAverage(Stats &stats, float savedAverage) {
+  stats.pressureRateAbsSum = savedAverage * static_cast<float>(stats.pressureSamples);
+}
+
 // Share of the phase spent inside the temperature band, 0..1. Zero when the
 // mode has no temperature target, so callers can skip the field.
 inline float inBandShare(const Stats &stats) {

@@ -9,6 +9,7 @@
  */
 
 #include "pump.h"
+#include "../control/numeric_saturation_logic.h"
 #include "../control/pump_steps_logic.h"
 
 #include <freertos/semphr.h>
@@ -59,7 +60,7 @@ static uint32_t configuredStepsPerRevolution() {
 }
 
 static void updateTotalsFromExactSteps() {
-    totalSteps = static_cast<int32_t>(totalStepsExact);
+    totalSteps = NumericSaturationLogic::toInt32Saturating(totalStepsExact);
     const double revolutions =
         totalStepsExact / static_cast<double>(configuredStepsPerRevolution());
     totalVolumeMl = static_cast<float>(revolutions * mlPerRevolution);
