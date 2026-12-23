@@ -161,12 +161,16 @@ bool initHistory() {
 
 bool saveProcessHistory(const ProcessHistory& history) {
     String filename = String(HISTORY_DIR) + "/process_" + history.id + ".json";
+    const String tempFilename = filename + ".tmp";
+    const String backupFilename = filename + ".bak";
 
     Serial.printf("Сохранение процесса в историю: %s\n", filename.c_str());
 
-    File file = LittleFS.open(filename, FILE_WRITE);
+    // Never truncate the last good run while serializing: write a complete
+    // temporary file, then rotate the previous file to a backup and commit.
+    File file = LittleFS.open(tempFilename, FILE_WRITE);
     if (!file) {
-        Serial.println("Ошибка: не удалось создать файл истории");
+        Serial.println("Ошибка: не удалось создать временный файл истории");
         return false;
     }
 
@@ -390,12 +394,37 @@ bool saveProcessHistory(const ProcessHistory& history) {
     if (serializeJson(doc, file) == 0) {
         Serial.println("Ошибка: не удалось записать JSON");
         file.close();
+        LittleFS.remove(tempFilename);
         return false;
     }
 
+    file.flush();
+    const size_t written = file.size();
     file.close();
+    if (written == 0) {
+        Serial.println("Ошибка: пустой временный файл истории");
+        LittleFS.remove(tempFilename);
+        return false;
+    }
 
-    Serial.printf("Процесс сохранён (%d байт)\n", file.size());
+    if (LittleFS.exists(backupFilename)) LittleFS.remove(backupFilename);
+    const bool hadOriginal = LittleFS.exists(filename);
+    if (hadOriginal && !LittleFS.rename(filename, backupFilename)) {
+        Serial.println("Ошибка: не удалось сохранить резервную копию истории");
+        LittleFS.remove(tempFilename);
+        return false;
+    }
+    if (!LittleFS.rename(tempFilename, filename)) {
+        Serial.println("Ошибка: не удалось заменить файл истории");
+        if (hadOriginal && LittleFS.exists(backupFilename)) {
+            LittleFS.rename(backupFilename, filename);
+        }
+        LittleFS.remove(tempFilename);
+        return false;
+    }
+    if (LittleFS.exists(backupFilename)) LittleFS.remove(backupFilename);
+
+    Serial.printf("Процесс сохранён (%u байт)\n", static_cast<unsigned>(written));
 
     // Провести ротацию
     rotateHistory();
@@ -619,11 +648,8 @@ bool updateProcessAdvisorSnapshot(const String& id,
 
     history.advisorSnapshot = snapshot;
 
-    const String filename = String(HISTORY_DIR) + "/process_" + id + ".json";
-    if (LittleFS.exists(filename)) {
-        LittleFS.remove(filename);
-    }
-
+    // saveProcessHistory atomically replaces the file and keeps a backup; the
+    // original is no longer deleted before the updated JSON is safely written.
     return saveProcessHistory(history);
 }
 
@@ -1343,8 +1369,11 @@ void ProcessRecorder::stopRecording(bool success) {
     calculateMetrics();
 
     // Сохранить в SPIFFS
-    saveProcessHistory(currentHistory);
-    updateProfileLearning(currentHistory);
+    if (saveProcessHistory(currentHistory)) {
+        updateProfileLearning(currentHistory);
+    } else {
+        Serial.println("Ошибка: прогон не сохранён, профиль не обучается по неполным данным");
+    }
 
     recording = false;
     Serial.println("Запись процесса завершена");
@@ -1357,8 +1386,21 @@ void ProcessRecorder::addTimeseriesPoint(const TimeseriesPoint& point) {
 
     // Добавлять точку только если прошёл интервал
     if (now - lastTimeseriesTime >= TIMESERIES_INTERVAL) {
+        // Keep memory bounded for long NBK/fermentation runs: once the buffer
+        // reaches the cap, keep every second point before adding a new one.
+        if (currentHistory.timeseries.size() >= MAX_TIMESERIES_POINTS) {
+            size_t write = 0;
+            for (size_t read = 0; read < currentHistory.timeseries.size(); read += 2) {
+                if (write != read) currentHistory.timeseries[write] = currentHistory.timeseries[read];
+                ++write;
+            }
+            currentHistory.timeseries.resize(write);
+        }
         currentHistory.timeseries.push_back(point);
         lastTimeseriesTime = now;
+        // Periodic checkpoint of the active run. A power loss between final
+        // saves then leaves a valid JSON snapshot instead of losing the run.
+        saveProcessHistory(currentHistory);
     }
 }
 
