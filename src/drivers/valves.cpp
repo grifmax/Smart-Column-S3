@@ -10,6 +10,7 @@
 #include <ESP32Servo.h>
 
 #include "control/cooling_pwm_logic.h"
+#include "control/product_route_logic.h"
 
 // =============================================================================
 // ГЛОБАЛЬНЫЕ ОБЪЕКТЫ
@@ -361,29 +362,79 @@ void closeProductValves() {
 }
 
 void setProductValve(RectTakeoffFraction fraction, bool open) {
-    if (!open || fraction == RectTakeoffFraction::NONE) {
-        closeProductValves();
-        return;
+    RectTakeoffFraction accepted =
+        open ? fraction : RectTakeoffFraction::NONE;
+    if (accepted != RectTakeoffFraction::NONE &&
+        !isProductValveAvailable(accepted)) {
+        accepted = RectTakeoffFraction::NONE;
     }
 
-    closeProductValves();
-    switch (fraction) {
+    ProductRouteLogic::Valve target = ProductRouteLogic::Valve::NONE;
+    switch (accepted) {
     case RectTakeoffFraction::HEADS:
-        setValveState(ValveId::HEADS, true, true);
+        target = ProductRouteLogic::Valve::HEADS;
         break;
     case RectTakeoffFraction::BODY:
-        if (hasBodyValve()) {
-            setValveState(ValveId::BODY, true, true);
-        }
+        target = ProductRouteLogic::Valve::BODY;
         break;
     case RectTakeoffFraction::TAILS:
-        if (hasTailsValve()) {
-            setValveState(ValveId::TAILS, true, true);
-        }
+        target = ProductRouteLogic::Valve::TAILS;
         break;
     case RectTakeoffFraction::NONE:
     default:
         break;
+    }
+
+    const ProductRouteLogic::Active active{valveHeads, valveBody, valveTails};
+    const ProductRouteLogic::Plan plan = ProductRouteLogic::plan(active, target);
+    for (uint8_t i = 0; i < plan.closeCount; ++i) {
+        switch (plan.close[i]) {
+        case ProductRouteLogic::Valve::HEADS:
+            setValveState(ValveId::HEADS, false, true);
+            break;
+        case ProductRouteLogic::Valve::BODY:
+            setValveState(ValveId::BODY, false, true);
+            break;
+        case ProductRouteLogic::Valve::TAILS:
+            setValveState(ValveId::TAILS, false, true);
+            break;
+        case ProductRouteLogic::Valve::NONE:
+        default:
+            break;
+        }
+    }
+    switch (plan.open) {
+    case ProductRouteLogic::Valve::HEADS:
+        setValveState(ValveId::HEADS, true, true);
+        break;
+    case ProductRouteLogic::Valve::BODY:
+        setValveState(ValveId::BODY, true, true);
+        break;
+    case ProductRouteLogic::Valve::TAILS:
+        setValveState(ValveId::TAILS, true, true);
+        break;
+    case ProductRouteLogic::Valve::NONE:
+    default:
+        break;
+    }
+    // The target was already open: setValveState() was not called for it, so
+    // cancel a service pulse explicitly without writing any pin. The old
+    // unconditional close/open also cancelled it, but generated two edges.
+    if (ProductRouteLogic::isOpen(active, target)) {
+        switch (target) {
+        case ProductRouteLogic::Valve::HEADS:
+            cancelValvePulse(ValveId::HEADS);
+            break;
+        case ProductRouteLogic::Valve::BODY:
+            cancelValvePulse(ValveId::BODY);
+            break;
+        case ProductRouteLogic::Valve::TAILS:
+            cancelValvePulse(ValveId::TAILS);
+            break;
+        case ProductRouteLogic::Valve::NONE:
+        default:
+            break;
+        }
     }
 }
 
