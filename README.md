@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![MQTT](https://img.shields.io/badge/MQTT-supported-green.svg)](docs/HOME_ASSISTANT.md)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-ready-blue.svg)](docs/HOME_ASSISTANT.md)
-[![Version](https://img.shields.io/badge/firmware-v2.4.20-brightgreen.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/firmware-CHANGELOG-brightgreen.svg)](CHANGELOG.md)
 
 ## Что это
 
@@ -76,7 +76,7 @@ Smart-Column S3 задуман не как "ещё одна автоматика
 
 Полный состав оборудования и pinout смотрите в [SPEC.md](SPEC.md).
 
-## Быстрый старт
+## Сборка
 
 ```bash
 git clone https://github.com/grifmax/Smart-Column-S3.git
@@ -85,14 +85,8 @@ cd Smart-Column-S3
 # Сборка прошивки
 pio run -e esp32s3
 
-# Заливка прошивки
-pio run -e esp32s3 -t upload
-
-# Заливка файловой системы с Web UI
-pio run -e esp32s3 -t uploadfs
-
-# OTA-загрузка
-pio run -e esp32s3_ota -t upload
+# Сборка Web UI (результат в data/)
+npm run build
 ```
 
 Если команда `pio` не найдена, используйте полный путь к PlatformIO CLI, например:
@@ -100,6 +94,19 @@ pio run -e esp32s3_ota -t upload
 ```powershell
 C:\.platformio\penv\Scripts\pio.exe run -e esp32s3
 ```
+
+### Первая прошивка и переход со старой разметки
+
+**Не используйте `pio run -t upload`, `pio run -t uploadfs` или OTA для первого перехода на разметку 2.6.0+.** В ней NVS занимает 64 КБ, приложение начинается с `0x20000`, а файловая система — с `0x820000`. Старая таблица разделов указывает на другие адреса, поэтому OTA или штатная заливка PlatformIO могут дать цикл перезагрузки и потерю настроек. Автоматически исправить таблицу разделов OTA не может.
+
+Порядок миграции:
+
+1. Сохраните профили, калибровки и журналы, если они нужны.
+2. Один раз прошейте плату целиком по USB с актуальной таблицей разделов: `scripts\flash-usb.cmd COM11` (подставьте свой COM-порт). Скрипт пишет загрузчик, `partitions.bin`, `boot_app0.bin`, приложение и `littlefs.bin` по адресам из `partitions.csv`.
+3. После перезагрузки NVS будет пуст. Заново задайте Wi‑Fi, адреса датчиков, калибровку насоса, мощность ТЭНа и параметры.
+4. Проверьте `/api/version`, `/version.json` и сохранение настроек после перезагрузки. Только затем можно использовать OTA-обновления прибора, уже прошитого под новую разметку.
+
+Если прибор никогда не прошивался разметкой 2.6.0+, первичная заливка выполняется тем же USB-скриптом. Окружение `esp32s3_ota` предназначено только для последующих обновлений совместимого устройства.
 
 После первой загрузки устройство поднимает точку доступа `Smart-Column-S3`. Дальнейшая настройка Wi-Fi, MQTT, профилей и режимов выполняется через Web UI.
 
