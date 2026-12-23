@@ -139,8 +139,10 @@ async function submitRecovery() {
             throw new Error(result.message || `HTTP ${response.status}`);
         }
         const status = await waitForCommand(result.commandId);
-        if (status !== 'applied' && status !== 'queued') {
-            throw new Error(`Команда восстановления отклонена: ${status}`);
+        if (status !== 'applied') {
+            throw new Error(status === 'queued'
+                ? 'Команда восстановления ещё не применена контроллером. Повторите подтверждение.'
+                : `Команда восстановления отклонена: ${status}`);
         }
         hideModal();
         pendingSnapshot = null;
@@ -166,8 +168,10 @@ async function discardRecovery() {
             throw new Error(result.message || `HTTP ${response.status}`);
         }
         const status = await waitForCommand(result.commandId);
-        if (status !== 'applied' && status !== 'queued') {
-            throw new Error(`Команда удаления снимка отклонена: ${status}`);
+        if (status !== 'applied') {
+            throw new Error(status === 'queued'
+                ? 'Команда удаления снимка ещё не применена контроллером. Повторите действие.'
+                : `Команда удаления снимка отклонена: ${status}`);
         }
         hideModal();
         pendingSnapshot = null;

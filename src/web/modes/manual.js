@@ -2,8 +2,23 @@ import { loadStatus } from '../core/status.js';
 import { addLog } from '../core/logs.js';
 import { runtimeMonitorState } from '../globals.js';
 
+const COMMAND_TIMEOUT_MS = 5000;
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = COMMAND_TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } catch (error) {
+        if (error?.name === 'AbortError') throw new Error('Таймаут команды: контроллер не ответил вовремя');
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 async function submitProcessCommand(action) {
-    const response = await fetch(`/api/process/${action}`, { method: 'POST' });
+    const response = await fetchWithTimeout(`/api/process/${action}`, { method: 'POST' }, 8000);
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.accepted) {
         throw new Error(data.message || `HTTP ${response.status}`);
@@ -14,17 +29,18 @@ async function submitProcessCommand(action) {
     const deadline = Date.now() + 2000;
     while (Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 100));
-        const statusResponse = await fetch(
+        const statusResponse = await fetchWithTimeout(
             `/api/process/command-status?commandId=${encodeURIComponent(data.commandId)}`,
-            { cache: 'no-store' }
-        );
-        if (!statusResponse.ok) continue;
+            { cache: 'no-store' },
+            2000
+        ).catch(() => null);
+        if (!statusResponse?.ok) continue;
         const statusData = await statusResponse.json().catch(() => ({}));
         if (!terminal.has(statusData.status)) continue;
         if (statusData.status !== 'applied') {
-            throw new Error(`Command ${action}: ${statusData.status}`);
+            throw new Error(`Команда ${action} не применена: ${statusData.status}`);
         }
-        return statusData.status === 'applied' ? 'applied' : statusData.status;
+        return 'applied';
     }
     return 'queued';
 }
@@ -51,11 +67,12 @@ async function submitOutputResponse(response, actionLabel) {
             const endpoint = command.commandType === 'control'
                 ? '/api/process/command-status'
                 : '/api/outputs/command';
-            const statusResponse = await fetch(
+            const statusResponse = await fetchWithTimeout(
                 `${endpoint}?commandId=${encodeURIComponent(command.commandId)}`,
-                { cache: 'no-store' }
-            );
-            if (!statusResponse.ok) continue;
+                { cache: 'no-store' },
+                1500
+            ).catch(() => null);
+            if (!statusResponse?.ok) continue;
             const status = await statusResponse.json().catch(() => ({}));
             if (status.status === 'applied') {
                 terminalStatus = 'applied';
@@ -79,24 +96,23 @@ async function submitOutputResponse(response, actionLabel) {
 }
 
 export async function stopProcess() {
-    if (!confirm('РћСЃС‚Р°РЅРѕРІРёС‚СЊ РїСЂРѕС†РµСЃСЃ?')) return;
+    if (!confirm('Остановить процесс?')) return;
 
     try {
         const status = await submitProcessCommand('stop');
         if (status === 'queued') {
-            addLog('Stop command accepted; waiting for control loop', 'warning');
+            addLog('Команда остановки принята, но ещё не применена контроллером', 'warning');
             setTimeout(loadStatus, 500);
             return;
         }
-
         if (status === 'applied') {
-            addLog('вњ“ РџСЂРѕС†РµСЃСЃ РѕСЃС‚Р°РЅРѕРІР»РµРЅ', 'warning');
+            addLog('✅ Процесс остановлен', 'warning');
             setTimeout(loadStatus, 500);
         } else {
-            addLog('вњ— РћС€РёР±РєР° РѕСЃС‚Р°РЅРѕРІРєРё', 'error');
+            addLog('❌ Ошибка остановки', 'error');
         }
     } catch (e) {
-        addLog('вњ— РћС€РёР±РєР°: ' + e.message, 'error');
+        addLog('❌ Ошибка: ' + e.message, 'error');
     }
 }
 
@@ -104,19 +120,18 @@ export async function pauseProcess() {
     try {
         const status = await submitProcessCommand('pause');
         if (status === 'queued') {
-            addLog('Pause command accepted; waiting for control loop', 'info');
+            addLog('Команда паузы принята, но ещё не применена контроллером', 'info');
             setTimeout(loadStatus, 500);
             return;
         }
-
         if (status === 'applied') {
-            addLog('вњ“ РџСЂРѕС†РµСЃСЃ РїСЂРёРѕСЃС‚Р°РЅРѕРІР»РµРЅ', 'info');
+            addLog('✅ Процесс приостановлен', 'info');
             setTimeout(loadStatus, 500);
         } else {
-            addLog('вњ— РћС€РёР±РєР° РїР°СѓР·С‹', 'error');
+            addLog('❌ Ошибка паузы', 'error');
         }
     } catch (e) {
-        addLog('вњ— РћС€РёР±РєР°: ' + e.message, 'error');
+        addLog('❌ Ошибка: ' + e.message, 'error');
     }
 }
 
@@ -124,41 +139,38 @@ export async function resumeProcess() {
     try {
         const status = await submitProcessCommand('resume');
         if (status === 'queued') {
-            addLog('Resume command accepted; waiting for control loop', 'info');
+            addLog('Команда возобновления принята, но ещё не применена контроллером', 'info');
             setTimeout(loadStatus, 500);
             return;
         }
-
         if (status === 'applied') {
-            addLog('вњ“ РџСЂРѕС†РµСЃСЃ РІРѕР·РѕР±РЅРѕРІР»РµРЅ', 'info');
+            addLog('✅ Процесс возобновлён', 'info');
             setTimeout(loadStatus, 500);
         } else {
-            addLog('вњ— РћС€РёР±РєР° РІРѕР·РѕР±РЅРѕРІР»РµРЅРёСЏ', 'error');
+            addLog('❌ Ошибка возобновления', 'error');
         }
     } catch (e) {
-        addLog('вњ— РћС€РёР±РєР°: ' + e.message, 'error');
+        addLog('❌ Ошибка: ' + e.message, 'error');
     }
 }
 
 export async function updateHeater(value) {
     document.getElementById('heater-value').textContent = value;
-
     try {
-        const response = await fetch('/api/manual/heater', {
+        const response = await fetchWithTimeout('/api/manual/heater', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ powerW: parseInt(value, 10) || 0 })
         });
         await submitOutputResponse(response, 'Heater command');
     } catch (e) {
-        addLog('вњ— РћС€РёР±РєР° СѓСЃС‚Р°РЅРѕРІРєРё РјРѕС‰РЅРѕСЃС‚Рё: ' + e.message, 'error');
+        addLog('❌ Ошибка установки мощности: ' + e.message, 'error');
     }
 }
 
 export function updatePump(value) {
     document.getElementById('pump-value').textContent = value;
-
-    fetch('/api/manual/pump', {
+    fetchWithTimeout('/api/manual/pump', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ speed: parseInt(value, 10) || 0 })
@@ -172,29 +184,30 @@ export function updatePump(value) {
             setTimeout(loadStatus, 300);
         })
         .catch((e) => {
-            addLog('вњ— РћС€РёР±РєР° СѓСЃС‚Р°РЅРѕРІРєРё РЅР°СЃРѕСЃР°: ' + e.message, 'error');
+            addLog('❌ Ошибка установки насоса: ' + e.message, 'error');
         });
 }
 
 export function toggleValve(name) {
     const currentState = Boolean(runtimeMonitorState?.valves?.[name]);
     const nextState = !currentState;
-
-    fetch('/api/manual/valves', {
+    fetchWithTimeout('/api/manual/valves', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ [name]: nextState })
     })
         .then(async (response) => {
             await submitOutputResponse(response, 'Valve command');
+            // The optimistic UI update is allowed only after applied status,
+            // never for a still-queued or rejected output command.
             runtimeMonitorState.valves = {
                 ...runtimeMonitorState.valves,
                 [name]: nextState
             };
-            addLog(`рџ”„ РљР»Р°РїР°РЅ ${name}: ${nextState ? 'open' : 'closed'}`);
+            addLog(`🔄 Клапан ${name}: ${nextState ? 'открыт' : 'закрыт'}`);
             setTimeout(loadStatus, 300);
         })
         .catch((e) => {
-            addLog('вњ— РћС€РёР±РєР° СѓРїСЂР°РІР»РµРЅРёСЏ РєР»Р°РїР°РЅРѕРј: ' + e.message, 'error');
+            addLog('❌ Ошибка управления клапаном: ' + e.message, 'error');
         });
 }

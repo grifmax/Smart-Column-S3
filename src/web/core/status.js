@@ -109,9 +109,11 @@ export function handleFractionProgramConfirmation(data = {}) {
 export async function requestFractionProgramNext() {
     if (fractionNextInFlight) return;
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
     try {
         fractionNextInFlight = true;
-        const response = await fetch('/api/fraction-program/next', { method: 'POST' });
+        const response = await fetch('/api/fraction-program/next', { method: 'POST', signal: controller.signal });
         if (!response.ok) {
             const payload = await response.json().catch(() => ({}));
             throw new Error(payload.error || `HTTP ${response.status}`);
@@ -129,6 +131,7 @@ export async function requestFractionProgramNext() {
         addLog(`Failed to request next fraction: ${message}`, 'error');
         alert(`Не удалось перейти к следующей фракции: ${message}`);
     } finally {
+        clearTimeout(timeout);
         fractionNextInFlight = false;
     }
 }
