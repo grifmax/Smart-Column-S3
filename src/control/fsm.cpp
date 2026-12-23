@@ -7,6 +7,7 @@
 #include "fsm.h"
 #include "fsm_utils.h"
 #include "rect_takeoff.h"
+#include "cooling_policy_logic.h"
 #include "power_command_gateway.h"
 #include "v2/status_adapter.h"
 #include "../drivers/heater.h"
@@ -156,8 +157,8 @@ void finalizeModeStop(SystemState& state) {
                                      PowerCommandGateway::Reason::FSM_CONTROL);
     // Горячий куб без охлаждения — это пар в помещение. Воду не закрываем,
     // пока куб не остыл; при невалидном датчике считаем куб горячим.
-    const bool keepCooling = !state.temps.valid[TEMP_CUBE] ||
-                             state.temps.cube >= 45.0f;
+    const bool keepCooling = CoolingPolicyLogic::shouldKeepCooling(
+        state.temps.valid[TEMP_CUBE], state.temps.cube);
     if (keepCooling) {
         PowerCommandGateway::closeAllValvesExceptWater(
             PowerCommandGateway::Owner::FSM,
@@ -523,8 +524,10 @@ void pause(SystemState& state) {
         PowerCommandGateway::Owner::FSM,
         PowerCommandGateway::Reason::FSM_CONTROL, false);
     RectTakeoff::stop();
-    // Охлаждение оставляем если куб горячий
-    if (state.temps.cube < 45.0f) {
+    // Охлаждение оставляем, если куб горячий или показание невалидно:
+    // закрывать воду по устаревшему/битому значению нельзя.
+    if (!CoolingPolicyLogic::shouldKeepCooling(
+            state.temps.valid[TEMP_CUBE], state.temps.cube)) {
         PowerCommandGateway::setValve(
             PowerCommandGateway::Owner::FSM,
             PowerCommandGateway::Reason::FSM_CONTROL,
