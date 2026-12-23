@@ -1,5 +1,6 @@
 import * as esbuild from 'esbuild';
 import fs from 'fs';
+import { execFileSync } from 'child_process';
 import { gzipSync } from 'zlib';
 
 const isWatch = process.argv.includes('--watch');
@@ -41,8 +42,19 @@ function replaceAll(text, replacements) {
 
 function writeFrontendVersionMetadata() {
     const now = new Date();
+    let gitCommit = 'unknown';
+    let gitDirty = null;
+    try {
+        gitCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+        gitDirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim().length > 0;
+    } catch {
+        // A source archive without .git still builds; identity is then unknown.
+    }
     const versionPayload = {
         version: appVersion,
+        firmwareVersion: appVersion,
+        gitCommit,
+        gitDirty,
         buildDate: now.toLocaleDateString('en-US', {
             month: 'short',
             day: '2-digit',
