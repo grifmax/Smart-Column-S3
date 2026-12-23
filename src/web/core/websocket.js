@@ -1,8 +1,12 @@
-﻿import { ws, setWs, isConnected, setIsConnected, reconnectInterval, setReconnectInterval } from '../globals.js';
+import { ws, setWs, isConnected, setIsConnected, reconnectInterval, setReconnectInterval } from '../globals.js';
 import { startStatusPolling, stopStatusPolling } from '../ui/landing.js';
 import { updateUI } from '../ui/update-ui.js';
 import { addLog } from './logs.js';
 import { isCloudProxyMode } from './cloud-detect.js';
+import { runtimeMonitorState } from '../globals.js';
+import { isStatusStale } from './status-freshness.js';
+
+let freshnessWatchdog = null;
 
 // ============================================================================
 
@@ -56,7 +60,19 @@ export function connectWebSocket() {
 
                 clearInterval(reconnectInterval);
 
-                setReconnectInterval(null);
+            setReconnectInterval(null);
+
+            if (freshnessWatchdog) clearInterval(freshnessWatchdog);
+            freshnessWatchdog = setInterval(() => {
+                if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+                if (!isStatusStale(runtimeMonitorState.lastStatusAtMs)) return;
+                clearInterval(freshnessWatchdog);
+                freshnessWatchdog = null;
+                setIsConnected(false);
+                updateConnectionStatus(false);
+                addLog('⚠️ Данные статуса устарели. Управление заблокировано, переподключаемся...', 'warning');
+                socket.close();
+            }, 2000);
 
             }
 

@@ -113,6 +113,7 @@ export const PHASE_BODY = 5;
 export const PHASE_TAILS = 6;
 
 export let runtimeMonitorState = {
+    lastStatusAtMs: 0,
     mode: MODE_IDLE,
     modeStr: 'idle',
     phase: 0,

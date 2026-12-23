@@ -38,6 +38,7 @@ import { updateMiniChart } from '../ui/mini-chart.js';
 import { updateKpiStrip } from '../ui/kpi-strip.js';
 import { getStatusPower, getStatusPressure, getStatusPump } from './status-values.js';
 import { updateConnectionStatus } from './websocket.js';
+import { isStatusStale } from './status-freshness.js';
 
 function normalizeStatusTemps(data = {}) {
     const temps = data.temps && typeof data.temps === 'object' ? data.temps : {};
@@ -580,6 +581,7 @@ export function updateUIFromStatus(data) {
 export function updateButtonStates() {
 
     const isIdle = currentMode === MODE_IDLE;
+    const statusStale = isStatusStale(runtimeMonitorState.lastStatusAtMs);
 
     const findModeButton = (modeAction, fallbackOnclick) =>
         document.querySelector(`button[data-mode-action="${modeAction}"]`) ||
@@ -611,7 +613,7 @@ export function updateButtonStates() {
         }
 
         const isCurrentMode = currentMode === mode;
-        const shouldDisable = !isIdle && !isCurrentMode;
+        const shouldDisable = statusStale || (!isIdle && !isCurrentMode);
 
         button.disabled = shouldDisable;
         button.classList.toggle('btn-disabled', shouldDisable);
@@ -624,9 +626,9 @@ export function updateButtonStates() {
     const startAvailability = getStartAvailabilityState(runtimeMonitorState);
     const startButton = document.getElementById('mode-start-button');
     if (startButton) {
-        startButton.disabled = startAvailability.disabled;
-        startButton.classList.toggle('btn-disabled', startAvailability.disabled);
-        startButton.title = startAvailability.disabled ? startAvailability.detail : '';
+        startButton.disabled = startAvailability.disabled || statusStale;
+        startButton.classList.toggle('btn-disabled', startAvailability.disabled || statusStale);
+        startButton.title = statusStale ? 'Данные статуса устарели — управление заблокировано' : (startAvailability.disabled ? startAvailability.detail : '');
     }
 
     const startStatus = document.getElementById('mode-start-status');
@@ -645,8 +647,8 @@ export function updateButtonStates() {
 
     const btnStopList = findRuntimeButtons('stop', 'stopProcess()');
     btnStopList.forEach((button) => {
-        button.disabled = isIdle;
-        button.classList.toggle('btn-disabled', isIdle);
+        button.disabled = isIdle || statusStale;
+        button.classList.toggle('btn-disabled', isIdle || statusStale);
     });
 
     const pauseResumeBtn = document.getElementById('runtime-pause-resume-btn');
@@ -654,8 +656,8 @@ export function updateButtonStates() {
         const iconEl = pauseResumeBtn.querySelector('.operator-scheme-btn-icon');
         const labelEl = pauseResumeBtn.querySelector('.operator-scheme-btn-label');
 
-        pauseResumeBtn.disabled = isIdle;
-        pauseResumeBtn.classList.toggle('btn-disabled', isIdle);
+        pauseResumeBtn.disabled = isIdle || statusStale;
+        pauseResumeBtn.classList.toggle('btn-disabled', isIdle || statusStale);
 
         pauseResumeBtn.classList.remove('operator-scheme-btn-pause', 'operator-scheme-btn-start');
         if (currentPaused && !isIdle) {
@@ -675,8 +677,8 @@ export function updateButtonStates() {
 
     const tbPauseBtn = document.getElementById('toolbar-pause-btn');
     if (tbPauseBtn) {
-        tbPauseBtn.disabled = isIdle;
-        tbPauseBtn.classList.toggle('btn-disabled', isIdle);
+        tbPauseBtn.disabled = isIdle || statusStale;
+        tbPauseBtn.classList.toggle('btn-disabled', isIdle || statusStale);
         if (currentPaused && !isIdle) {
             tbPauseBtn.classList.replace('warning', 'success');
             tbPauseBtn.innerHTML = '▶ Пуск';
@@ -688,8 +690,8 @@ export function updateButtonStates() {
 
     const tbStopBtn = document.getElementById('toolbar-stop-btn');
     if (tbStopBtn) {
-        tbStopBtn.disabled = isIdle;
-        tbStopBtn.classList.toggle('btn-disabled', isIdle);
+        tbStopBtn.disabled = isIdle || statusStale;
+        tbStopBtn.classList.toggle('btn-disabled', isIdle || statusStale);
     }
 
     // Main screen: when IDLE, hide scheme and show CTA to mode selection

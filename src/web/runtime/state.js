@@ -523,6 +523,7 @@ function mergeV2State(s, data) {
 export function updateRuntimeStateFromStatus(data) {
     if (!data || typeof data !== 'object') return;
     const s = runtimeMonitorState;
+    s.lastStatusAtMs = Date.now();
     s.mode = resolveMode(data.mode ?? s.mode, data.modeStr ?? s.modeStr);
     if (data.modeStr !== undefined) s.modeStr = String(data.modeStr);
     if (data.phase !== undefined) s.phase = toFinite(data.phase, s.phase);
@@ -620,6 +621,7 @@ export function updateRuntimeStateFromStatus(data) {
 export function updateRuntimeStateFromWs(data) {
     if (!data || typeof data !== 'object') return;
     const s = runtimeMonitorState;
+    s.lastStatusAtMs = Date.now();
     if (data.mode !== undefined || data.modeStr !== undefined) {
         s.mode = resolveMode(data.mode ?? s.mode, data.modeStr ?? s.modeStr);
     }
