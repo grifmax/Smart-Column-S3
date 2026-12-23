@@ -1,8 +1,11 @@
 #include "history.h"
 #include "config.h"
 #include "control/history_json_keys.h"
+#include "control/history_id_logic.h"
 #include "profiles.h"
 #include <FS.h>
+#include <esp_system.h>
+#include <time.h>
 #include <algorithm>
 
 // Глобальный экземпляр рекордера
@@ -940,8 +943,13 @@ bool clearHistory() {
 // ============================================================================
 
 void rotateHistory() {
-    std::vector<String> files;
-    std::vector<size_t> sizes;
+    struct Entry {
+        String path;
+        size_t size;
+        uint64_t modified;
+        uint64_t tie;
+    };
+    std::vector<Entry> entries;
     size_t totalSize = 0;
 
     // Собрать список файлов и их размеры
@@ -955,33 +963,38 @@ void rotateHistory() {
         if (!file.isDirectory()) {
             String filename = file.name();
             if (filename.startsWith("process_") && filename.endsWith(".json")) {
-                files.push_back(filename);
-                sizes.push_back(file.size());
-                totalSize += file.size();
+                Entry e{filename, static_cast<size_t>(file.size()),
+                        static_cast<uint64_t>(file.getLastWrite()), 0};
+                for (size_t i = 0; i < filename.length(); ++i) {
+                    const char c = filename.charAt(i);
+                    if (c >= '0' && c <= '9') e.tie = e.tie * 10ULL + (c - '0');
+                }
+                entries.push_back(e);
+                totalSize += e.size;
             }
         }
         file = root.openNextFile();
     }
 
-    // Сортировать по имени (timestamp, старые первые)
-    std::sort(files.begin(), files.end());
-
-    // Удалить старые файлы если превышен лимит по количеству
-    while (files.size() > MAX_HISTORY_FILES) {
-        Serial.printf("Удаление старого файла (превышен лимит): %s\n", files[0].c_str());
-        LittleFS.remove(files[0]);
-        totalSize -= sizes[0];
-        files.erase(files.begin());
-        sizes.erase(sizes.begin());
-    }
-
-    // Удалить старые файлы если превышен лимит по размеру
-    while (totalSize > MAX_HISTORY_SIZE && files.size() > 1) {
-        Serial.printf("Удаление старого файла (превышен размер): %s\n", files[0].c_str());
-        LittleFS.remove(files[0]);
-        totalSize -= sizes[0];
-        files.erase(files.begin());
-        sizes.erase(sizes.begin());
+    // mtime is authoritative; numeric name digits break ties without relying
+    // on lexicographic order of uptime-based names ("1000" vs "999").
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        if (a.modified != b.modified) return a.modified < b.modified;
+        return a.tie < b.tie;
+    });
+    size_t cursor = 0;
+    while ((entries.size() > MAX_HISTORY_FILES ||
+            totalSize > MAX_HISTORY_SIZE) && cursor < entries.size()) {
+        if (entries.size() <= 1) break;
+        const Entry& oldest = entries[cursor];
+        Serial.printf("Удаление старого файла истории: %s\n", oldest.path.c_str());
+        if (LittleFS.remove(oldest.path)) {
+            totalSize -= oldest.size;
+            entries.erase(entries.begin() + cursor);
+        } else {
+            Serial.printf("Ошибка удаления файла истории: %s\n", oldest.path.c_str());
+            ++cursor;
+        }
     }
 }
 
@@ -1277,7 +1290,8 @@ String exportProcessToJSON(const ProcessHistory& history) {
 // ============================================================================
 
 ProcessRecorder::ProcessRecorder()
-    : recording(false), lastTimeseriesTime(0), lastControlSampleTime(0) {
+    : recording(false), lastTimeseriesTime(0), lastControlSampleTime(0),
+      recordingStartUptimeSec(0) {
 }
 
 void ProcessRecorder::startRecording(const String& type, const String& mode) {
@@ -1288,10 +1302,22 @@ void ProcessRecorder::startRecording(const String& type, const String& mode) {
     runControlStats = ControlStatsLogic::Stats();
     phaseControlStats = ControlStatsLogic::Stats();
 
-    uint32_t now = millis() / 1000;  // или использовать NTP время
-    currentHistory.id = String(now);
+    recordingStartUptimeSec = millis() / 1000;
+    const time_t unixNow = time(nullptr);
+    const bool rtcValid = unixNow >= 1704067200;
+    char idBuffer[40] = "";
+    HistoryIdLogic::buildRunId(idBuffer, sizeof(idBuffer),
+                               rtcValid ? static_cast<uint32_t>(unixNow) : 0,
+                               rtcValid, recordingStartUptimeSec, esp_random());
+    String baseId(idBuffer);
+    currentHistory.id = baseId;
+    for (uint16_t suffix = 1;
+         LittleFS.exists(String(HISTORY_DIR) + "/process_" + currentHistory.id + ".json") &&
+         suffix < 1000; ++suffix) {
+        currentHistory.id = baseId + "_" + String(suffix);
+    }
     currentHistory.version = FIRMWARE_VERSION;
-    currentHistory.metadata.startTime = now;
+    currentHistory.metadata.startTime = rtcValid ? static_cast<uint32_t>(unixNow) : 0;
     currentHistory.process.type = type;
     currentHistory.process.mode = mode;
 
@@ -1301,9 +1327,12 @@ void ProcessRecorder::startRecording(const String& type, const String& mode) {
 void ProcessRecorder::stopRecording(bool success) {
     if (!recording) return;
 
-    uint32_t now = millis() / 1000;
-    currentHistory.metadata.endTime = now;
-    currentHistory.metadata.duration = now - currentHistory.metadata.startTime;
+    const uint32_t now = millis() / 1000;
+    currentHistory.metadata.duration = now - recordingStartUptimeSec;
+    currentHistory.metadata.endTime =
+        currentHistory.metadata.startTime > 0
+            ? currentHistory.metadata.startTime + currentHistory.metadata.duration
+            : 0;
     currentHistory.metadata.completedSuccessfully = success;
     currentHistory.results.status = success ? "completed" : "stopped";
 

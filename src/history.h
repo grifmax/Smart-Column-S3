@@ -301,6 +301,7 @@ private:
     bool recording;
     uint32_t lastTimeseriesTime;
     uint32_t lastControlSampleTime;
+    uint32_t recordingStartUptimeSec;
     ControlStatsLogic::Stats runControlStats;
     ControlStatsLogic::Stats phaseControlStats;
 
