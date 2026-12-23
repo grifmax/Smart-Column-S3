@@ -81,8 +81,6 @@ ProcessIndicatorsV2 ProcessIndicatorsEngineV2::evaluate(const SystemState& state
     const bool refluxAvailable = hasTempSensor(state, TEMP_REFLUX);
     const bool tsaAvailable = hasTempSensor(state, TEMP_TSA);
     const bool waterOutAvailable = hasTempSensor(state, TEMP_WATER_OUT);
-    float waterOutRateCPerMin = 0.0f;
-
     out.sensorFreshnessOk = Safety::areRequiredSensorsAvailable(
         state, Safety::getRequiredSensorsForMode(state.mode, settings), now);
     out.processHealth = clamp01(state.health.overallHealth / 100.0f);
@@ -90,24 +88,24 @@ ProcessIndicatorsV2 ProcessIndicatorsEngineV2::evaluate(const SystemState& state
     out.columnSensorsAvailable = columnBottomAvailable && columnTopAvailable;
     out.coolingSensorAvailable = waterOutAvailable;
 
-    if (runtime.initialized && runtime.lastUpdateMs > 0 && now > runtime.lastUpdateMs) {
-        const float dtMin = static_cast<float>(now - runtime.lastUpdateMs) / 60000.0f;
-        if (dtMin > 0.0001f) {
-            out.heatingRateCPerMin = (state.temps.cube - runtime.lastCubeTempC) / dtMin;
-            out.topTempRateCPerMin = (state.temps.columnTop - runtime.lastColumnTopTempC) / dtMin;
-            out.pressureRateMmHgPerMin = (state.pressure.cube - runtime.lastPressureMmHg) / dtMin;
-            if (waterOutAvailable) {
-                waterOutRateCPerMin = (state.temps.waterOut - runtime.lastWaterOutTempC) / dtMin;
-            }
-        }
-    }
-
-    runtime.initialized = true;
-    runtime.lastUpdateMs = now;
-    runtime.lastCubeTempC = state.temps.cube;
-    runtime.lastColumnTopTempC = state.temps.columnTop;
-    runtime.lastWaterOutTempC = state.temps.waterOut;
-    runtime.lastPressureMmHg = state.pressure.cube;
+    // Each channel advances only on its own new sensor sample. Loop ticks
+    // without a fresh ADC conversion keep the previous rate instead of turning
+    // a small change into a huge derivative over a few milliseconds.
+    updateSampleRate(runtime.cubeRate, cubeSensorAvailable,
+                     state.temps.lastUpdateBySensor[TEMP_CUBE],
+                     state.temps.cube);
+    updateSampleRate(runtime.columnTopRate, columnTopAvailable,
+                     state.temps.lastUpdateBySensor[TEMP_COLUMN_TOP],
+                     state.temps.columnTop);
+    updateSampleRate(runtime.pressureRate, out.pressureSensorAvailable,
+                     state.pressure.lastUpdate, state.pressure.cube);
+    updateSampleRate(runtime.waterOutRate, waterOutAvailable,
+                     state.temps.lastUpdateBySensor[TEMP_WATER_OUT],
+                     state.temps.waterOut);
+    out.heatingRateCPerMin = runtime.cubeRate.ratePerMin;
+    out.topTempRateCPerMin = runtime.columnTopRate.ratePerMin;
+    out.pressureRateMmHgPerMin = runtime.pressureRate.ratePerMin;
+    const float waterOutRateCPerMin = runtime.waterOutRate.ratePerMin;
 
     const float waterOutMarginC = settings.safety.waterOutMaxC - state.temps.waterOut;
     const float tsaMarginC = settings.safety.tsaMaxC - state.temps.tsa;

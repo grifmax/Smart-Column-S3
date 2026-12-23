@@ -5,16 +5,15 @@
 
 #include "../../config.h"
 #include "../../types.h"
+#include "sample_rate_logic.h"
 
 namespace ControlV2 {
 
 struct IndicatorRuntimeStateV2 {
-    bool initialized = false;
-    uint32_t lastUpdateMs = 0;
-    float lastCubeTempC = 0.0f;
-    float lastColumnTopTempC = 0.0f;
-    float lastWaterOutTempC = 0.0f;
-    float lastPressureMmHg = 0.0f;
+    SampleRateStateV2 cubeRate;
+    SampleRateStateV2 columnTopRate;
+    SampleRateStateV2 pressureRate;
+    SampleRateStateV2 waterOutRate;
 };
 
 struct ProcessIndicatorsV2 {
