@@ -15,6 +15,59 @@
 
 static Preferences prefs;
 
+// Checks every Preferences::put* result used by saveSettings. A denied/full
+// NVS entry returns 0 or a short byte count; ignoring it used to report success.
+class CheckedPreferences {
+public:
+    explicit CheckedPreferences(Preferences& target) : target_(target) {}
+    size_t failures() const { return failures_; }
+
+    size_t putString(const char* key, const char* value) {
+        const char* safe = value ? value : "";
+        return check(target_.putString(key, safe), strlen(safe), key);
+    }
+    size_t putString(const char* key, const String& value) {
+        return check(target_.putString(key, value), value.length(), key);
+    }
+    size_t putBytes(const char* key, const void* value, size_t length) {
+        return check(target_.putBytes(key, value, length), length, key);
+    }
+    size_t putBool(const char* key, bool value) {
+        return check(target_.putBool(key, value), 1, key);
+    }
+    size_t putUChar(const char* key, uint8_t value) {
+        return check(target_.putUChar(key, value), 1, key);
+    }
+    size_t putChar(const char* key, int8_t value) {
+        return check(target_.putChar(key, value), 1, key);
+    }
+    size_t putUShort(const char* key, uint16_t value) {
+        return check(target_.putUShort(key, value), 2, key);
+    }
+    size_t putInt(const char* key, int32_t value) {
+        return check(target_.putInt(key, value), 4, key);
+    }
+    size_t putUInt(const char* key, uint32_t value) {
+        return check(target_.putUInt(key, value), 4, key);
+    }
+    size_t putFloat(const char* key, float value) {
+        return check(target_.putFloat(key, value), 4, key);
+    }
+
+private:
+    Preferences& target_;
+    size_t failures_ = 0;
+
+    size_t check(size_t written, size_t expected, const char* key) {
+        if (written != expected) {
+            ++failures_;
+            LOG_E("NVS: write failed for key '%s' (%u/%u bytes)", key,
+                  static_cast<unsigned>(written), static_cast<unsigned>(expected));
+        }
+        return written;
+    }
+};
+
 namespace {
 
 bool isZeroTempAddress(const uint8_t address[8]) {
@@ -116,7 +169,7 @@ void loadWiFiProfilesFromNvs(WiFiSettings& wifi) {
     WiFiProfiles::compactProfiles(wifi);
 }
 
-void saveWiFiProfilesToNvs(const WiFiSettings& source) {
+bool saveWiFiProfilesToNvs(const WiFiSettings& source) {
     WiFiSettings wifi = source;
     WiFiProfiles::compactProfiles(wifi);
 
@@ -138,7 +191,7 @@ void saveWiFiProfilesToNvs(const WiFiSettings& source) {
 
     String json;
     serializeJson(doc, json);
-    prefs.putString(NVS_KEY_WIFI_PROFILES, json);
+    return prefs.putString(NVS_KEY_WIFI_PROFILES, json) == json.length();
 }
 
 void clearHydrometerCalibration(HydrometerCalibration& cal) {
@@ -179,7 +232,7 @@ void loadHydrometerCalibrationFromNvs(HydrometerCalibration& cal) {
     }
 }
 
-void saveHydrometerCalibrationToNvs(const HydrometerCalibration& cal) {
+bool saveHydrometerCalibrationToNvs(const HydrometerCalibration& cal) {
     JsonDocument doc;
     doc["densityOffset"] = cal.densityOffset;
     doc["pointCount"] = cal.pointCount;
@@ -193,7 +246,7 @@ void saveHydrometerCalibrationToNvs(const HydrometerCalibration& cal) {
 
     String json;
     serializeJson(doc, json);
-    prefs.putString(NVS_KEY_HYDRO_POINTS, json);
+    return prefs.putString(NVS_KEY_HYDRO_POINTS, json) == json.length();
 }
 
 void clearPressureCalibration(PressureSensorCalibration& cal) {
@@ -234,7 +287,7 @@ void loadPressureCalibrationFromNvs(PressureSensorCalibration& cal) {
     }
 }
 
-void savePressureCalibrationToNvs(const PressureSensorCalibration& cal) {
+bool savePressureCalibrationToNvs(const PressureSensorCalibration& cal) {
     JsonDocument doc;
     doc["pointCount"] = cal.pointCount;
     doc["zeroOffsetMmHg"] = cal.zeroOffsetMmHg;
@@ -248,7 +301,7 @@ void savePressureCalibrationToNvs(const PressureSensorCalibration& cal) {
 
     String json;
     serializeJson(doc, json);
-    prefs.putString(NVS_KEY_PRESSURE_POINTS, json);
+    return prefs.putString(NVS_KEY_PRESSURE_POINTS, json) == json.length();
 }
 
 void migrateSettingsSchema(Settings& settings, uint16_t storedVersion) {
@@ -291,7 +344,12 @@ bool init() {
 bool loadSettings(Settings& settings) {
     LOG_I("NVS: Loading settings...");
 
-    prefs.begin(NVS_NAMESPACE, true); // Read-only
+    // Mutations (legacy key removal/backfill) below require a read-write
+    // partition; opening read-only made all migrations silently non-persistent.
+    if (!prefs.begin(NVS_NAMESPACE, false)) {
+        LOG_E("NVS: begin() failed while loading settings");
+        return false;
+    }
     const uint16_t storedSchemaVersion =
         prefs.getUShort(NVS_KEY_SETTINGS_SCHEMA, 0);
 
@@ -786,255 +844,271 @@ bool saveSettings(const Settings& settings) {
         nvsStatsToLog();
         return false;
     }
-    prefs.putUShort(NVS_KEY_SETTINGS_SCHEMA, NVS_SETTINGS_SCHEMA_VERSION);
+    CheckedPreferences checked(prefs);
+    bool auxiliaryOk = true;
 
     // WiFi
-    prefs.putString(NVS_KEY_WIFI_SSID, settings.wifi.ssid);
-    prefs.putString(NVS_KEY_WIFI_PASS, settings.wifi.password);
-    saveWiFiProfilesToNvs(settings.wifi);
+    checked.putString(NVS_KEY_WIFI_SSID, settings.wifi.ssid);
+    checked.putString(NVS_KEY_WIFI_PASS, settings.wifi.password);
+    auxiliaryOk &= saveWiFiProfilesToNvs(settings.wifi);
 
     // MQTT
-    prefs.putBool(NVS_KEY_MQTT_ENABLED, settings.mqtt.enabled);
-    prefs.putString(NVS_KEY_MQTT_SERVER, settings.mqtt.server);
-    prefs.putUShort(NVS_KEY_MQTT_PORT, settings.mqtt.port);
-    prefs.putString(NVS_KEY_MQTT_USERNAME, settings.mqtt.username);
-    prefs.putString(NVS_KEY_MQTT_PASSWORD, settings.mqtt.password);
-    prefs.putString(NVS_KEY_MQTT_BASE_TOPIC, settings.mqtt.baseTopic);
-    prefs.putUInt(NVS_KEY_MQTT_INTERVAL, settings.mqtt.publishInterval);
-    prefs.putBool(NVS_KEY_MQTT_DISCOVERY, settings.mqtt.discovery);
+    checked.putBool(NVS_KEY_MQTT_ENABLED, settings.mqtt.enabled);
+    checked.putString(NVS_KEY_MQTT_SERVER, settings.mqtt.server);
+    checked.putUShort(NVS_KEY_MQTT_PORT, settings.mqtt.port);
+    checked.putString(NVS_KEY_MQTT_USERNAME, settings.mqtt.username);
+    checked.putString(NVS_KEY_MQTT_PASSWORD, settings.mqtt.password);
+    checked.putString(NVS_KEY_MQTT_BASE_TOPIC, settings.mqtt.baseTopic);
+    checked.putUInt(NVS_KEY_MQTT_INTERVAL, settings.mqtt.publishInterval);
+    checked.putBool(NVS_KEY_MQTT_DISCOVERY, settings.mqtt.discovery);
 
     // Cloud tunnel
-    prefs.putBool(NVS_KEY_CLOUD_ENABLED, settings.cloud.enabled);
-    prefs.putString(NVS_KEY_CLOUD_URL, settings.cloud.tunnelUrl);
-    prefs.putString(NVS_KEY_CLOUD_TOKEN, settings.cloud.token);
-    prefs.putString(NVS_KEY_CLOUD_TOKEN_ID, settings.cloud.tokenId);
+    checked.putBool(NVS_KEY_CLOUD_ENABLED, settings.cloud.enabled);
+    checked.putString(NVS_KEY_CLOUD_URL, settings.cloud.tunnelUrl);
+    checked.putString(NVS_KEY_CLOUD_TOKEN, settings.cloud.token);
+    checked.putString(NVS_KEY_CLOUD_TOKEN_ID, settings.cloud.tokenId);
 
-    prefs.putString(NVS_KEY_AI_URL, settings.ai.baseUrl);
-    prefs.putString(NVS_KEY_AI_KEY, settings.ai.apiKey);
-    prefs.putString(NVS_KEY_AI_MODEL, settings.ai.model);
-    prefs.putFloat(NVS_KEY_AI_TEMP, settings.ai.temperature);
-    prefs.putUShort(NVS_KEY_AI_TOKENS, settings.ai.maxTokens);
-    prefs.putBool(NVS_KEY_AI_CONFIGURED, settings.ai.configured);
+    checked.putString(NVS_KEY_AI_URL, settings.ai.baseUrl);
+    checked.putString(NVS_KEY_AI_KEY, settings.ai.apiKey);
+    checked.putString(NVS_KEY_AI_MODEL, settings.ai.model);
+    checked.putFloat(NVS_KEY_AI_TEMP, settings.ai.temperature);
+    checked.putUShort(NVS_KEY_AI_TOKENS, settings.ai.maxTokens);
+    checked.putBool(NVS_KEY_AI_CONFIGURED, settings.ai.configured);
 
     // Оборудование
-    prefs.putUShort(NVS_KEY_COLUMN_HEIGHT, settings.equipment.columnHeightMm);
-    prefs.putUChar(NVS_KEY_PACKING_TYPE,
+    checked.putUShort(NVS_KEY_COLUMN_HEIGHT, settings.equipment.columnHeightMm);
+    checked.putUChar(NVS_KEY_PACKING_TYPE,
                    static_cast<uint8_t>(settings.equipment.packingType));
-    prefs.putUShort(NVS_KEY_HEATER_POWER, settings.equipment.heaterPowerW);
-    prefs.putFloat(NVS_KEY_CUBE_VOLUME, settings.equipment.cubeVolumeL);
-    prefs.putFloat(NVS_KEY_PACKING_COEFF, settings.equipment.packingCoeff);
-    prefs.putFloat(NVS_KEY_MIN_HEATER_SUBMERGE, settings.equipment.minHeaterSubmergeL);
-    prefs.putFloat(NVS_KEY_WATER_AUTOSTART_CUBE_TEMP, settings.equipment.waterAutoStartCubeTempC);
-    prefs.putBool(NVS_KEY_BOOSTER_HEATER_ENABLED, settings.equipment.boosterHeaterEnabled);
-    prefs.putUShort(NVS_KEY_BOOSTER_HEATER_POWER, settings.equipment.boosterHeaterPowerW);
-    prefs.putFloat(NVS_KEY_BOOSTER_STOP_TEMP, settings.equipment.boosterHeaterStopCubeTempC);
-    prefs.putBool(NVS_KEY_COOLING_PWM_ENABLED, settings.equipment.coolingPwmEnabled);
-    prefs.putUChar(NVS_KEY_COOLING_PWM_HOLD_PERCENT,
+    checked.putUShort(NVS_KEY_HEATER_POWER, settings.equipment.heaterPowerW);
+    checked.putFloat(NVS_KEY_CUBE_VOLUME, settings.equipment.cubeVolumeL);
+    checked.putFloat(NVS_KEY_PACKING_COEFF, settings.equipment.packingCoeff);
+    checked.putFloat(NVS_KEY_MIN_HEATER_SUBMERGE, settings.equipment.minHeaterSubmergeL);
+    checked.putFloat(NVS_KEY_WATER_AUTOSTART_CUBE_TEMP, settings.equipment.waterAutoStartCubeTempC);
+    checked.putBool(NVS_KEY_BOOSTER_HEATER_ENABLED, settings.equipment.boosterHeaterEnabled);
+    checked.putUShort(NVS_KEY_BOOSTER_HEATER_POWER, settings.equipment.boosterHeaterPowerW);
+    checked.putFloat(NVS_KEY_BOOSTER_STOP_TEMP, settings.equipment.boosterHeaterStopCubeTempC);
+    checked.putBool(NVS_KEY_COOLING_PWM_ENABLED, settings.equipment.coolingPwmEnabled);
+    checked.putUChar(NVS_KEY_COOLING_PWM_HOLD_PERCENT,
                    CoolingPwmLogic::clampHoldPercent(
                        settings.equipment.coolingPwmHoldPercent));
-    prefs.putUShort(NVS_KEY_COOLING_PWM_PULL_MS,
+    checked.putUShort(NVS_KEY_COOLING_PWM_PULL_MS,
                     CoolingPwmLogic::clampPullMs(
                         settings.equipment.coolingPwmPullMs));
-    prefs.putBool(NVS_KEY_USE_DS2482_TEMPS, settings.equipment.useDs2482ForTemps);
-    prefs.putUChar(NVS_KEY_DS2482_ADDRESS, settings.equipment.ds2482Address);
-    prefs.putBool(NVS_KEY_BODY_LEVEL_ENABLED, settings.equipment.bodyLevelSensorEnabled);
-    prefs.putFloat(NVS_KEY_BODY_LEVEL_THRESHOLD, settings.equipment.bodyLevelThresholdV);
-    prefs.putBool(NVS_KEY_BODY_LEVEL_POLARITY, settings.equipment.bodyLevelTriggerAbove);
-    prefs.putBool(NVS_KEY_LEAK_ENABLED, settings.equipment.leakSensorEnabled);
-    prefs.putFloat(NVS_KEY_LEAK_THRESHOLD, settings.equipment.leakThresholdV);
-    prefs.putBool(NVS_KEY_LEAK_POLARITY, settings.equipment.leakTriggerAbove);
-    prefs.putUChar(NVS_KEY_VALVE_NO_MASK, settings.valves.normallyOpenMask);
-    prefs.putBytes(NVS_KEY_TEMP_TOPOLOGY, &settings.equipment.temperatureTopology,
+    checked.putBool(NVS_KEY_USE_DS2482_TEMPS, settings.equipment.useDs2482ForTemps);
+    checked.putUChar(NVS_KEY_DS2482_ADDRESS, settings.equipment.ds2482Address);
+    checked.putBool(NVS_KEY_BODY_LEVEL_ENABLED, settings.equipment.bodyLevelSensorEnabled);
+    checked.putFloat(NVS_KEY_BODY_LEVEL_THRESHOLD, settings.equipment.bodyLevelThresholdV);
+    checked.putBool(NVS_KEY_BODY_LEVEL_POLARITY, settings.equipment.bodyLevelTriggerAbove);
+    checked.putBool(NVS_KEY_LEAK_ENABLED, settings.equipment.leakSensorEnabled);
+    checked.putFloat(NVS_KEY_LEAK_THRESHOLD, settings.equipment.leakThresholdV);
+    checked.putBool(NVS_KEY_LEAK_POLARITY, settings.equipment.leakTriggerAbove);
+    checked.putUChar(NVS_KEY_VALVE_NO_MASK, settings.valves.normallyOpenMask);
+    checked.putBytes(NVS_KEY_TEMP_TOPOLOGY, &settings.equipment.temperatureTopology,
                    sizeof(settings.equipment.temperatureTopology));
-    prefs.putBytes(NVS_KEY_TEMP_OFFSETS, &settings.tempCal, sizeof(settings.tempCal));
-    prefs.putBool(NVS_KEY_FRACTION_MASTER, settings.fractionator.enabled);
-    prefs.putBytes(NVS_KEY_FRACTION_ANGLES, settings.fractionator.angles, sizeof(settings.fractionator.angles));
-    prefs.putBytes(NVS_KEY_FRACTION_ENABLED, settings.fractionator.positionsEnabled, sizeof(settings.fractionator.positionsEnabled));
-    prefs.putBytes(NVS_KEY_FRACTION_PROGRAM, &settings.fractionProgram,
+    checked.putBytes(NVS_KEY_TEMP_OFFSETS, &settings.tempCal, sizeof(settings.tempCal));
+    checked.putBool(NVS_KEY_FRACTION_MASTER, settings.fractionator.enabled);
+    checked.putBytes(NVS_KEY_FRACTION_ANGLES, settings.fractionator.angles, sizeof(settings.fractionator.angles));
+    checked.putBytes(NVS_KEY_FRACTION_ENABLED, settings.fractionator.positionsEnabled, sizeof(settings.fractionator.positionsEnabled));
+    checked.putBytes(NVS_KEY_FRACTION_PROGRAM, &settings.fractionProgram,
                    sizeof(settings.fractionProgram));
 
     // Дисплей
-    prefs.putBool("disp_en", settings.displaySettings.enabled);
-    prefs.putUChar("disp_br", settings.displaySettings.brightness);
-    prefs.putChar("disp_rot", settings.displaySettings.rotation);
-    prefs.putBool("disp_logo", settings.displaySettings.showLogo);
-    prefs.putUChar(NVS_KEY_DISPLAY_REFRESH, (uint8_t)settings.displaySettings.refreshProfile);
+    checked.putBool("disp_en", settings.displaySettings.enabled);
+    checked.putUChar("disp_br", settings.displaySettings.brightness);
+    checked.putChar("disp_rot", settings.displaySettings.rotation);
+    checked.putBool("disp_logo", settings.displaySettings.showLogo);
+    checked.putUChar(NVS_KEY_DISPLAY_REFRESH, (uint8_t)settings.displaySettings.refreshProfile);
 
     // Калибровка насоса
-    prefs.putUShort(NVS_KEY_PUMP_STEPS_REV,
+    checked.putUShort(NVS_KEY_PUMP_STEPS_REV,
                     settings.pumpCal.stepsPerRevolution);
-    prefs.putUChar(NVS_KEY_PUMP_MICROSTEPS, settings.pumpCal.microsteps);
-    if (prefs.putFloat(NVS_KEY_PUMP_ML_REV,
+    checked.putUChar(NVS_KEY_PUMP_MICROSTEPS, settings.pumpCal.microsteps);
+    if (checked.putFloat(NVS_KEY_PUMP_ML_REV,
                        settings.pumpCal.mlPerRevolution) == 0) {
         LOG_E("NVS: pump calibration write failed");
         nvsStatsToLog();
         prefs.end();
         return false;
     }
-    savePressureCalibrationToNvs(settings.pressureCal);
-    saveHydrometerCalibrationToNvs(settings.hydroCal);
+    auxiliaryOk &= savePressureCalibrationToNvs(settings.pressureCal);
+    auxiliaryOk &= saveHydrometerCalibrationToNvs(settings.hydroCal);
 
     // Ректификация
-    prefs.putUChar(NVS_KEY_RECT_FEEDSTOCK, settings.rectParams.feedstock);
-    prefs.putFloat(NVS_KEY_RECT_FEED_VOL, settings.rectParams.feedVolumeL);
-    prefs.putFloat(NVS_KEY_RECT_FEED_ABV, settings.rectParams.feedAbvPercent);
-    prefs.putFloat(NVS_KEY_RECT_HEADS_PCT, settings.rectParams.headsPercent);
-    prefs.putFloat(NVS_KEY_RECT_BODY_PCT, settings.rectParams.bodyPercent);
-    prefs.putFloat(NVS_KEY_RECT_TAILS_PCT, settings.rectParams.tailsPercent);
-    prefs.putFloat(NVS_KEY_RECT_HEADS_SPEED, settings.rectParams.headsSpeedMlHKw);
-    prefs.putFloat(NVS_KEY_RECT_BODY_SPEED, settings.rectParams.bodySpeedMlHKw);
-    prefs.putUShort(NVS_KEY_RECT_STAB_MIN, settings.rectParams.stabilizationMin);
-    prefs.putUShort(NVS_KEY_RECT_PURGE_MIN, settings.rectParams.purgeMin);
-    prefs.putBool(NVS_KEY_RECT_BARO_ENABLED, settings.rectParams.baroCorrectionEnabled);
-    prefs.putUChar(NVS_KEY_RECT_TAKEOFF_BACKEND,
+    checked.putUChar(NVS_KEY_RECT_FEEDSTOCK, settings.rectParams.feedstock);
+    checked.putFloat(NVS_KEY_RECT_FEED_VOL, settings.rectParams.feedVolumeL);
+    checked.putFloat(NVS_KEY_RECT_FEED_ABV, settings.rectParams.feedAbvPercent);
+    checked.putFloat(NVS_KEY_RECT_HEADS_PCT, settings.rectParams.headsPercent);
+    checked.putFloat(NVS_KEY_RECT_BODY_PCT, settings.rectParams.bodyPercent);
+    checked.putFloat(NVS_KEY_RECT_TAILS_PCT, settings.rectParams.tailsPercent);
+    checked.putFloat(NVS_KEY_RECT_HEADS_SPEED, settings.rectParams.headsSpeedMlHKw);
+    checked.putFloat(NVS_KEY_RECT_BODY_SPEED, settings.rectParams.bodySpeedMlHKw);
+    checked.putUShort(NVS_KEY_RECT_STAB_MIN, settings.rectParams.stabilizationMin);
+    checked.putUShort(NVS_KEY_RECT_PURGE_MIN, settings.rectParams.purgeMin);
+    checked.putBool(NVS_KEY_RECT_BARO_ENABLED, settings.rectParams.baroCorrectionEnabled);
+    checked.putUChar(NVS_KEY_RECT_TAKEOFF_BACKEND,
                    static_cast<uint8_t>(settings.rectParams.takeoffBackendType));
-    prefs.putUChar(NVS_KEY_RECT_REFLUX_MODE,
+    checked.putUChar(NVS_KEY_RECT_REFLUX_MODE,
                    static_cast<uint8_t>(settings.rectParams.refluxMode));
-    prefs.putFloat(NVS_KEY_RECT_SR_RATIO, settings.rectParams.srRatio);
-    prefs.putUShort(NVS_KEY_RECT_AUTO_CYCLE,
+    checked.putFloat(NVS_KEY_RECT_SR_RATIO, settings.rectParams.srRatio);
+    checked.putUShort(NVS_KEY_RECT_AUTO_CYCLE,
                     settings.rectParams.autonomousCycleSec);
-    prefs.putUShort(NVS_KEY_RECT_AUTO_PAUSE,
+    checked.putUShort(NVS_KEY_RECT_AUTO_PAUSE,
                     settings.rectParams.autonomousPauseSec);
-    prefs.putFloat(NVS_KEY_RECT_CHIM_AUTO, settings.rectParams.chimAutoPercent);
-    prefs.putFloat(NVS_KEY_RECT_CHIM_TIME, settings.rectParams.chimTimePerH);
-    prefs.putFloat(NVS_KEY_RECT_CHIM_BEG, settings.rectParams.chimBegPercent);
-    prefs.putFloat(NVS_KEY_RECT_CHIM_MIN, settings.rectParams.chimMinPercent);
-    prefs.putBytes(NVS_KEY_RECT_PHASE_POWER, settings.rectParams.phasePowerPercent,
+    checked.putFloat(NVS_KEY_RECT_CHIM_AUTO, settings.rectParams.chimAutoPercent);
+    checked.putFloat(NVS_KEY_RECT_CHIM_TIME, settings.rectParams.chimTimePerH);
+    checked.putFloat(NVS_KEY_RECT_CHIM_BEG, settings.rectParams.chimBegPercent);
+    checked.putFloat(NVS_KEY_RECT_CHIM_MIN, settings.rectParams.chimMinPercent);
+    checked.putBytes(NVS_KEY_RECT_PHASE_POWER, settings.rectParams.phasePowerPercent,
                    sizeof(settings.rectParams.phasePowerPercent));
-    prefs.putUChar(NVS_KEY_RECT_USE_PB, settings.rectParams.usePbMode);
-    prefs.putUInt(NVS_KEY_RECT_TIMP_PB, settings.rectParams.timpPbMs);
-    prefs.putUShort(NVS_KEY_RECT_ROUTE_SETTLE,
+    checked.putUChar(NVS_KEY_RECT_USE_PB, settings.rectParams.usePbMode);
+    checked.putUInt(NVS_KEY_RECT_TIMP_PB, settings.rectParams.timpPbMs);
+    checked.putUShort(NVS_KEY_RECT_ROUTE_SETTLE,
                     settings.rectParams.routingSettlingMs);
-    prefs.putUShort(NVS_KEY_RECT_ROUTE_RETARGET,
+    checked.putUShort(NVS_KEY_RECT_ROUTE_RETARGET,
                     settings.rectParams.routingRetargetMinMs);
-    prefs.putUChar(NVS_KEY_RECT_BODY_CONTAINERS,
+    checked.putUChar(NVS_KEY_RECT_BODY_CONTAINERS,
                    settings.rectParams.bodyContainerCount);
-    prefs.putBool(NVS_KEY_RECT_PRESSURE_CTRL,
+    checked.putBool(NVS_KEY_RECT_PRESSURE_CTRL,
                   settings.rectParams.pressureControlEnabled);
-    prefs.putUChar(NVS_KEY_RECT_PRESSURE_MIN_PWR,
+    checked.putUChar(NVS_KEY_RECT_PRESSURE_MIN_PWR,
                    settings.rectParams.pressureMinPowerPercent);
-    prefs.putUShort(NVS_KEY_RECT_VALVE_PULSE_PERIOD,
+    checked.putUShort(NVS_KEY_RECT_VALVE_PULSE_PERIOD,
                     settings.rectParams.valvePulsePeriodMs);
-    prefs.putUShort(NVS_KEY_RECT_VALVE_PULSE_MIN_OPEN,
+    checked.putUShort(NVS_KEY_RECT_VALVE_PULSE_MIN_OPEN,
                     settings.rectParams.valvePulseMinOpenMs);
-    prefs.putUShort(NVS_KEY_RECT_VALVE_PULSE_MAX_OPEN,
+    checked.putUShort(NVS_KEY_RECT_VALVE_PULSE_MAX_OPEN,
                     settings.rectParams.valvePulseMaxOpenMs);
 
     // Дистилляция
-    prefs.putFloat(NVS_KEY_DIST_SPEED, settings.distillationUi.speedMlH);
-    prefs.putFloat(NVS_KEY_DIST_HEADS_VOL, settings.distillationUi.headsVolumeMl);
-    prefs.putFloat(NVS_KEY_DIST_TARGET_VOL, settings.distillationUi.targetVolumeMl);
-    prefs.putFloat(NVS_KEY_DIST_END_TEMP, settings.distillationUi.endTempC);
-    prefs.putFloat(NVS_KEY_DIST_POWER_W, settings.distillationUi.powerW);
-    prefs.putFloat(NVS_KEY_DIST_POWER_PCT, settings.distillationUi.powerPercent);
-    prefs.putFloat(NVS_KEY_DIST_TAILS_VOL, settings.distillationUi.tailsVolumeMl);
-    prefs.putUChar(NVS_KEY_DIST_TAKEOFF_BACKEND,
+    checked.putFloat(NVS_KEY_DIST_SPEED, settings.distillationUi.speedMlH);
+    checked.putFloat(NVS_KEY_DIST_HEADS_VOL, settings.distillationUi.headsVolumeMl);
+    checked.putFloat(NVS_KEY_DIST_TARGET_VOL, settings.distillationUi.targetVolumeMl);
+    checked.putFloat(NVS_KEY_DIST_END_TEMP, settings.distillationUi.endTempC);
+    checked.putFloat(NVS_KEY_DIST_POWER_W, settings.distillationUi.powerW);
+    checked.putFloat(NVS_KEY_DIST_POWER_PCT, settings.distillationUi.powerPercent);
+    checked.putFloat(NVS_KEY_DIST_TAILS_VOL, settings.distillationUi.tailsVolumeMl);
+    checked.putUChar(NVS_KEY_DIST_TAKEOFF_BACKEND,
                    static_cast<uint8_t>(settings.distillationUi.takeoffBackendType));
-    prefs.putBool(NVS_KEY_DIST_SAFE_VENT,
+    checked.putBool(NVS_KEY_DIST_SAFE_VENT,
                   settings.distillationUi.valveSafeVentConfirmed);
-    prefs.putBool(NVS_KEY_DIST_VAPOR_CTRL,
+    checked.putBool(NVS_KEY_DIST_VAPOR_CTRL,
                   settings.distillationUi.vaporTempControlEnabled);
-    prefs.putFloat(NVS_KEY_DIST_VAPOR_TARGET,
+    checked.putFloat(NVS_KEY_DIST_VAPOR_TARGET,
                    settings.distillationUi.vaporTempTargetC);
-    prefs.putUChar(NVS_KEY_DIST_VAPOR_MIN_PWR,
+    checked.putUChar(NVS_KEY_DIST_VAPOR_MIN_PWR,
                    settings.distillationUi.vaporTempMinPowerPercent);
-    prefs.putUChar(NVS_KEY_DIST_VAPOR_MAX_PWR,
+    checked.putUChar(NVS_KEY_DIST_VAPOR_MAX_PWR,
                    settings.distillationUi.vaporTempMaxPowerPercent);
-    prefs.putUShort(NVS_KEY_DIST_VAPOR_TIMEOUT,
+    checked.putUShort(NVS_KEY_DIST_VAPOR_TIMEOUT,
                     settings.distillationUi.vaporTempTimeoutMin);
 
     // Ручная ректификация
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_HEADS_POWER, settings.manualRect.headsPowerW);
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_BODY_POWER, settings.manualRect.bodyPowerW);
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_TAILS_POWER, settings.manualRect.tailsPowerW);
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_HEADS_SPEED, settings.manualRect.headsSpeedMlH);
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_BODY_SPEED, settings.manualRect.bodySpeedMlH);
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_HEADS_VOL, settings.manualRect.headsTargetVolumeMl);
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_BODY_VOL, settings.manualRect.bodyTargetVolumeMl);
-    prefs.putFloat(NVS_KEY_MANUAL_RECT_TAILS_VOL, settings.manualRect.tailsTargetVolumeMl);
-    prefs.putBool(NVS_KEY_MANUAL_RECT_SOUND, settings.manualRect.fractionChangeSoundEnabled);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_HEADS_POWER, settings.manualRect.headsPowerW);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_BODY_POWER, settings.manualRect.bodyPowerW);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_TAILS_POWER, settings.manualRect.tailsPowerW);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_HEADS_SPEED, settings.manualRect.headsSpeedMlH);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_BODY_SPEED, settings.manualRect.bodySpeedMlH);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_HEADS_VOL, settings.manualRect.headsTargetVolumeMl);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_BODY_VOL, settings.manualRect.bodyTargetVolumeMl);
+    checked.putFloat(NVS_KEY_MANUAL_RECT_TAILS_VOL, settings.manualRect.tailsTargetVolumeMl);
+    checked.putBool(NVS_KEY_MANUAL_RECT_SOUND, settings.manualRect.fractionChangeSoundEnabled);
 
     // Web security
-    prefs.putBool(NVS_KEY_WEB_AUTH_ENABLED, settings.security.authEnabled);
-    prefs.putBool(NVS_KEY_WEB_RATE_LIMIT, settings.security.rateLimitEnabled);
-    prefs.putString(NVS_KEY_WEB_USERNAME, settings.security.username);
-    prefs.putString(NVS_KEY_WEB_PASSWORD, settings.security.password);
+    checked.putBool(NVS_KEY_WEB_AUTH_ENABLED, settings.security.authEnabled);
+    checked.putBool(NVS_KEY_WEB_RATE_LIMIT, settings.security.rateLimitEnabled);
+    checked.putString(NVS_KEY_WEB_USERNAME, settings.security.username);
+    checked.putString(NVS_KEY_WEB_PASSWORD, settings.security.password);
 
     // NBK & Fermentation
-    prefs.putFloat(NVS_KEY_NBK_POWER, settings.nbk.powerW);
-    prefs.putFloat(NVS_KEY_NBK_PUMP_SPEED, settings.nbk.pumpSpeedMlH);
-    prefs.putFloat(NVS_KEY_NBK_BOTTOM_TEMP, settings.nbk.columnBottomTempThresholdC);
-    prefs.putBool(NVS_KEY_NBK_TOP_CORR, settings.nbk.topTempCorrectionEnabled);
-    prefs.putFloat(NVS_KEY_NBK_TOP_TARGET, settings.nbk.columnTopTargetTempC);
-    prefs.putFloat(NVS_KEY_NBK_TARGET_VOLUME, settings.nbk.targetVolumeMl);
-    prefs.putFloat(NVS_KEY_FERM_TARGET_TEMP, settings.fermentation.targetTempC);
-    prefs.putFloat(NVS_KEY_FERM_HYSTERESIS, settings.fermentation.hysteresisC);
-    prefs.putBool(NVS_KEY_FERM_USE_HEATER, settings.fermentation.useHeater);
-    prefs.putUChar(NVS_KEY_AUTOCLAVE_MEDIUM,
+    checked.putFloat(NVS_KEY_NBK_POWER, settings.nbk.powerW);
+    checked.putFloat(NVS_KEY_NBK_PUMP_SPEED, settings.nbk.pumpSpeedMlH);
+    checked.putFloat(NVS_KEY_NBK_BOTTOM_TEMP, settings.nbk.columnBottomTempThresholdC);
+    checked.putBool(NVS_KEY_NBK_TOP_CORR, settings.nbk.topTempCorrectionEnabled);
+    checked.putFloat(NVS_KEY_NBK_TOP_TARGET, settings.nbk.columnTopTargetTempC);
+    checked.putFloat(NVS_KEY_NBK_TARGET_VOLUME, settings.nbk.targetVolumeMl);
+    checked.putFloat(NVS_KEY_FERM_TARGET_TEMP, settings.fermentation.targetTempC);
+    checked.putFloat(NVS_KEY_FERM_HYSTERESIS, settings.fermentation.hysteresisC);
+    checked.putBool(NVS_KEY_FERM_USE_HEATER, settings.fermentation.useHeater);
+    checked.putUChar(NVS_KEY_AUTOCLAVE_MEDIUM,
                    static_cast<uint8_t>(settings.autoclave.medium));
-    prefs.putFloat(NVS_KEY_AUTOCLAVE_TEMP,
+    checked.putFloat(NVS_KEY_AUTOCLAVE_TEMP,
                    settings.autoclave.sterilizationTempC);
-    prefs.putFloat(NVS_KEY_AUTOCLAVE_BAND,
+    checked.putFloat(NVS_KEY_AUTOCLAVE_BAND,
                    settings.autoclave.temperatureBandC);
-    prefs.putUShort(NVS_KEY_AUTOCLAVE_DURATION,
+    checked.putUShort(NVS_KEY_AUTOCLAVE_DURATION,
                     settings.autoclave.sterilizationDurationMin);
-    prefs.putUShort(NVS_KEY_AUTOCLAVE_HEAT_POWER,
+    checked.putUShort(NVS_KEY_AUTOCLAVE_HEAT_POWER,
                     settings.autoclave.heatPowerLimitW);
-    prefs.putFloat(NVS_KEY_AUTOCLAVE_RAMP_TEMP,
+    checked.putFloat(NVS_KEY_AUTOCLAVE_RAMP_TEMP,
                    settings.autoclave.heatRampTargetC);
-    prefs.putUShort(NVS_KEY_AUTOCLAVE_HEAT_TIMEOUT,
+    checked.putUShort(NVS_KEY_AUTOCLAVE_HEAT_TIMEOUT,
                     settings.autoclave.heatTimeoutMin);
-    prefs.putBool(NVS_KEY_AUTOCLAVE_COOLING,
+    checked.putBool(NVS_KEY_AUTOCLAVE_COOLING,
                   settings.autoclave.coolingEnabled);
-    prefs.putFloat(NVS_KEY_AUTOCLAVE_COOL_STOP,
+    checked.putFloat(NVS_KEY_AUTOCLAVE_COOL_STOP,
                    settings.autoclave.coolingStopTempC);
-    prefs.putBool(NVS_KEY_AUTOCLAVE_CIRCULATION,
+    checked.putBool(NVS_KEY_AUTOCLAVE_CIRCULATION,
                   settings.autoclave.circulationEnabled);
-    prefs.putBool(NVS_KEY_AUTOCLAVE_DRAIN,
+    checked.putBool(NVS_KEY_AUTOCLAVE_DRAIN,
                   settings.autoclave.drainEnabled);
-    prefs.putUShort(NVS_KEY_AUTOCLAVE_DRAIN_DURATION,
+    checked.putUShort(NVS_KEY_AUTOCLAVE_DRAIN_DURATION,
                     settings.autoclave.drainDurationSec);
-    prefs.putFloat(NVS_KEY_AUTOCLAVE_PRESSURE_MAX,
+    checked.putFloat(NVS_KEY_AUTOCLAVE_PRESSURE_MAX,
                    settings.autoclave.pressureMaxMmHg);
-    prefs.putFloat(NVS_KEY_AUTOCLAVE_PRESSURE_RISE,
+    checked.putFloat(NVS_KEY_AUTOCLAVE_PRESSURE_RISE,
                    settings.autoclave.pressureRiseRateMaxMmHgMin);
 
     // Мешалка
-    prefs.putBool(NVS_KEY_STIRRER_ENABLED, settings.stirrer.enabled);
-    prefs.putUChar(
+    checked.putBool(NVS_KEY_STIRRER_ENABLED, settings.stirrer.enabled);
+    checked.putUChar(
         NVS_KEY_STIRRER_SPEED,
         settings.stirrer.defaultSpeedPercent == 0 ? 50
                                                   : settings.stirrer.defaultSpeedPercent);
-    prefs.putBool(NVS_KEY_STIRRER_AUTO_MASH, settings.stirrer.autoMashing);
-    prefs.putBool(NVS_KEY_STIRRER_AUTO_FERM, settings.stirrer.autoFermentation);
-    prefs.putBool(NVS_KEY_STIRRER_AUTO_NBK, settings.stirrer.autoNbk);
+    checked.putBool(NVS_KEY_STIRRER_AUTO_MASH, settings.stirrer.autoMashing);
+    checked.putBool(NVS_KEY_STIRRER_AUTO_FERM, settings.stirrer.autoFermentation);
+    checked.putBool(NVS_KEY_STIRRER_AUTO_NBK, settings.stirrer.autoNbk);
 
     // Безопасность
-    prefs.putFloat(NVS_KEY_SAFETY_PRESSURE_MAX, settings.safety.pressureMaxMmHg);
-    prefs.putFloat(NVS_KEY_SAFETY_TSA_MAX, settings.safety.tsaMaxC);
-    prefs.putFloat(NVS_KEY_SAFETY_WATER_OUT_MAX, settings.safety.waterOutMaxC);
-    prefs.putFloat(NVS_KEY_SAFETY_WATER_OUT_RISE_RATE, settings.safety.waterOutRiseRateCMin);
-    prefs.putFloat(NVS_KEY_SAFETY_PRESSURE_RISE_RATE, settings.safety.pressureRiseRateMmHgMin);
+    checked.putFloat(NVS_KEY_SAFETY_PRESSURE_MAX, settings.safety.pressureMaxMmHg);
+    checked.putFloat(NVS_KEY_SAFETY_TSA_MAX, settings.safety.tsaMaxC);
+    checked.putFloat(NVS_KEY_SAFETY_WATER_OUT_MAX, settings.safety.waterOutMaxC);
+    checked.putFloat(NVS_KEY_SAFETY_WATER_OUT_RISE_RATE, settings.safety.waterOutRiseRateCMin);
+    checked.putFloat(NVS_KEY_SAFETY_PRESSURE_RISE_RATE, settings.safety.pressureRiseRateMmHgMin);
 
     // Калибровка тача
-    prefs.putInt(NVS_KEY_TOUCH_XMIN, settings.touchCal.xMin);
-    prefs.putInt(NVS_KEY_TOUCH_XMAX, settings.touchCal.xMax);
-    prefs.putInt(NVS_KEY_TOUCH_YMIN, settings.touchCal.yMin);
-    prefs.putInt(NVS_KEY_TOUCH_YMAX, settings.touchCal.yMax);
-    prefs.putBool(NVS_KEY_TOUCH_VALID, settings.touchCal.valid);
+    checked.putInt(NVS_KEY_TOUCH_XMIN, settings.touchCal.xMin);
+    checked.putInt(NVS_KEY_TOUCH_XMAX, settings.touchCal.xMax);
+    checked.putInt(NVS_KEY_TOUCH_YMIN, settings.touchCal.yMin);
+    checked.putInt(NVS_KEY_TOUCH_YMAX, settings.touchCal.yMax);
+    checked.putBool(NVS_KEY_TOUCH_VALID, settings.touchCal.valid);
 
     // Прочее
-    prefs.putUChar(NVS_KEY_LANGUAGE, settings.language);
-    prefs.putUChar(NVS_KEY_THEME, settings.theme);
-    prefs.putBool(NVS_KEY_SOUND, settings.soundEnabled);
-    prefs.putUChar(NVS_KEY_LAST_REBOOT_REASON, settings.lastRebootReason);
-    prefs.putUInt(NVS_KEY_REBOOT_TOTAL, settings.rebootCountTotal);
-    prefs.putUInt(NVS_KEY_REBOOT_WDT, settings.rebootCountWdt);
-    prefs.putUInt(NVS_KEY_REBOOT_CRASH, settings.rebootCountCrash);
-    prefs.putUInt(NVS_KEY_REBOOT_USER, settings.rebootCountUser);
-    prefs.putUChar(NVS_KEY_AUTONOMY_LEVEL,
+    checked.putUChar(NVS_KEY_LANGUAGE, settings.language);
+    checked.putUChar(NVS_KEY_THEME, settings.theme);
+    checked.putBool(NVS_KEY_SOUND, settings.soundEnabled);
+    checked.putUChar(NVS_KEY_LAST_REBOOT_REASON, settings.lastRebootReason);
+    checked.putUInt(NVS_KEY_REBOOT_TOTAL, settings.rebootCountTotal);
+    checked.putUInt(NVS_KEY_REBOOT_WDT, settings.rebootCountWdt);
+    checked.putUInt(NVS_KEY_REBOOT_CRASH, settings.rebootCountCrash);
+    checked.putUInt(NVS_KEY_REBOOT_USER, settings.rebootCountUser);
+    checked.putUChar(NVS_KEY_AUTONOMY_LEVEL,
                    static_cast<uint8_t>(settings.autonomyLevel));
 
+    if (!auxiliaryOk || checked.failures() != 0) {
+        LOG_E("NVS: settings write failed (%u failed puts); schema version not advanced",
+              static_cast<unsigned>(checked.failures()));
+        nvsStatsToLog();
+        prefs.end();
+        return false;
+    }
+    // Commit the schema version only after every setting was accepted.
+    checked.putUShort(NVS_KEY_SETTINGS_SCHEMA, NVS_SETTINGS_SCHEMA_VERSION);
+    if (checked.failures() != 0) {
+        LOG_E("NVS: schema version write failed; settings NOT committed");
+        nvsStatsToLog();
+        prefs.end();
+        return false;
+    }
     prefs.end();
     LOG_I("NVS: Settings saved");
     return true;
