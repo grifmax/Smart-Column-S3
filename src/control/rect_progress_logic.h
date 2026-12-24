@@ -30,7 +30,8 @@ inline bool updateHeadsProgress(HeadsProgressState& state, float collectedMl,
     state.activeMs = 0;
     return false;
   }
-  if (state.activeMs >= timeoutMs - deltaMs) {
+  if (state.activeMs >= timeoutMs ||
+      deltaMs >= timeoutMs - state.activeMs) {
     state.activeMs = timeoutMs;
     return true;
   }

@@ -64,6 +64,7 @@ let statusRequestInFlight = false;
 let fractionConfirmationKey = '';
 let fractionConfirmationInFlight = false;
 let fractionNextInFlight = false;
+let freshnessLockTimer = null;
 
 export function handleFractionProgramConfirmation(data = {}) {
     const fractionProgram = data.fractionProgram && typeof data.fractionProgram === 'object'
@@ -582,6 +583,11 @@ export function updateUIFromStatus(data) {
 
 
 export function updateButtonStates() {
+    // Staleness is time-based: no status frame arrives to trigger a render
+    // exactly when the freshness limit expires, so refresh gating periodically.
+    if (freshnessLockTimer === null) {
+        freshnessLockTimer = setInterval(() => updateButtonStates(), 1000);
+    }
 
     const isIdle = currentMode === MODE_IDLE;
     const statusStale = isStatusStale(runtimeMonitorState.lastStatusAtMs);

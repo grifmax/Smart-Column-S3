@@ -427,7 +427,7 @@ bool saveProcessHistory(const ProcessHistory& history) {
     Serial.printf("Процесс сохранён (%u байт)\n", static_cast<unsigned>(written));
 
     // Провести ротацию
-    rotateHistory();
+    rotateHistory(history.id);
 
     return true;
 }
@@ -438,13 +438,23 @@ bool saveProcessHistory(const ProcessHistory& history) {
 
 bool loadProcessHistory(const String& id, ProcessHistory& history) {
     String filename = String(HISTORY_DIR) + "/process_" + id + ".json";
+    const String backupFilename = filename + ".bak";
+    String sourceFilename = filename;
+    bool recoveredFromBackup = false;
 
     if (!LittleFS.exists(filename)) {
-        Serial.printf("Ошибка: файл не найден: %s\n", filename.c_str());
-        return false;
+        if (LittleFS.exists(backupFilename)) {
+            sourceFilename = backupFilename;
+            recoveredFromBackup = true;
+            Serial.printf("История: основной файл отсутствует, читаю backup %s\n",
+                          backupFilename.c_str());
+        } else {
+            Serial.printf("Ошибка: файл не найден: %s\n", filename.c_str());
+            return false;
+        }
     }
 
-    File file = LittleFS.open(filename, FILE_READ);
+    File file = LittleFS.open(sourceFilename, FILE_READ);
     if (!file) {
         Serial.println("Ошибка: не удалось открыть файл");
         return false;
@@ -454,9 +464,28 @@ bool loadProcessHistory(const String& id, ProcessHistory& history) {
     DeserializationError error = deserializeJson(doc, file);
     file.close();
 
+    if (error && !recoveredFromBackup && LittleFS.exists(backupFilename)) {
+        Serial.printf("История: основной JSON повреждён (%s), пробую backup\n",
+                      error.c_str());
+        File backup = LittleFS.open(backupFilename, FILE_READ);
+        if (backup) {
+            error = deserializeJson(doc, backup);
+            backup.close();
+            if (!error) recoveredFromBackup = true;
+        }
+    }
     if (error) {
         Serial.printf("Ошибка парсинга JSON: %s\n", error.c_str());
         return false;
+    }
+    if (recoveredFromBackup) {
+        // JSON is proven valid; restore the canonical filename for listings.
+        if (LittleFS.exists(filename)) LittleFS.remove(filename);
+        if (LittleFS.rename(backupFilename, filename)) {
+            Serial.printf("История: восстановлен %s из backup\n", filename.c_str());
+        } else {
+            Serial.println("История: не удалось вернуть backup на место");
+        }
     }
 
     // Загрузить данные из JSON в структуру
@@ -968,7 +997,7 @@ bool clearHistory() {
 // Ротация файлов истории
 // ============================================================================
 
-void rotateHistory() {
+void rotateHistory(const String& protectedId) {
     struct Entry {
         String path;
         size_t size;
@@ -1009,10 +1038,17 @@ void rotateHistory() {
         return a.tie < b.tie;
     });
     size_t cursor = 0;
+    const String protectedPath = protectedId.length() > 0
+        ? String(HISTORY_DIR) + "/process_" + protectedId + ".json"
+        : String();
     while ((entries.size() > MAX_HISTORY_FILES ||
             totalSize > MAX_HISTORY_SIZE) && cursor < entries.size()) {
         if (entries.size() <= 1) break;
         const Entry& oldest = entries[cursor];
+        if (protectedPath.length() > 0 && oldest.path == protectedPath) {
+            ++cursor;
+            continue;
+        }
         Serial.printf("Удаление старого файла истории: %s\n", oldest.path.c_str());
         if (LittleFS.remove(oldest.path)) {
             totalSize -= oldest.size;

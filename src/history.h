@@ -238,7 +238,7 @@ bool deleteProcess(const String& id);
 bool clearHistory();
 
 // Ротация файлов истории (удаление старых при превышении лимитов)
-void rotateHistory();
+void rotateHistory(const String& protectedId = String());
 
 // Получение количества файлов в истории
 uint16_t getHistoryCount();

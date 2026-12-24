@@ -52,6 +52,13 @@ void test_operator_pause_gap_starts_fresh_window_and_noise_does_not_reset() {
   TEST_ASSERT_TRUE(updateHeadsProgress(state, 50.05f, 1000, 10000));
 }
 
+void test_single_tick_longer_than_timeout_saturates_without_underflow() {
+  HeadsProgressState state;
+  updateHeadsProgress(state, 50.0f, 1000, 5000);
+  TEST_ASSERT_TRUE(updateHeadsProgress(state, 50.0f, 4000, 3000));
+  TEST_ASSERT_EQUAL_UINT32(3000, state.activeMs);
+}
+
 void setUp() {}
 void tearDown() {}
 
@@ -61,5 +68,6 @@ int main(int argc, char **argv) {
   RUN_TEST(test_heads_without_volume_progress_times_out_into_safe_pause);
   RUN_TEST(test_any_real_heads_volume_growth_resets_no_progress_timer);
   RUN_TEST(test_operator_pause_gap_starts_fresh_window_and_noise_does_not_reset);
+  RUN_TEST(test_single_tick_longer_than_timeout_saturates_without_underflow);
   return UNITY_END();
 }

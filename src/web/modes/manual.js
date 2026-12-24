@@ -10,7 +10,9 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = COMMAND_TIMEOUT_M
     try {
         return await fetch(url, { ...options, signal: controller.signal });
     } catch (error) {
-        if (error?.name === 'AbortError') throw new Error('Таймаут команды: контроллер не ответил вовремя');
+        if (error?.name === 'AbortError') {
+            throw new Error('Таймаут команды: контроллер не ответил вовремя', { cause: error });
+        }
         throw error;
     } finally {
         clearTimeout(timer);

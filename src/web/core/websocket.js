@@ -1,12 +1,12 @@
-import { ws, setWs, isConnected, setIsConnected, reconnectInterval, setReconnectInterval } from '../globals.js';
+import { ws, setWs, isConnected, setIsConnected, reconnectInterval, setReconnectInterval, runtimeMonitorState } from '../globals.js';
 import { startStatusPolling, stopStatusPolling } from '../ui/landing.js';
 import { updateUI } from '../ui/update-ui.js';
 import { addLog } from './logs.js';
 import { isCloudProxyMode } from './cloud-detect.js';
-import { runtimeMonitorState } from '../globals.js';
-import { isStatusStale } from './status-freshness.js';
+import { isStatusStale, STATUS_STALE_MS } from './status-freshness.js';
 
 let freshnessWatchdog = null;
+let freshnessGraceUntil = 0;
 
 // ============================================================================
 
@@ -49,6 +49,10 @@ export function connectWebSocket() {
             stopStatusPolling();
 
             updateConnectionStatus(true);
+            // Allow the first frame to arrive before judging freshness; an
+            // old timestamp from the previous connection must not close the
+            // freshly opened socket two seconds later.
+            freshnessGraceUntil = Date.now() + STATUS_STALE_MS;
 
             addLog('✓ Подключено к контроллеру', 'info');
 
@@ -65,6 +69,7 @@ export function connectWebSocket() {
             if (freshnessWatchdog) clearInterval(freshnessWatchdog);
             freshnessWatchdog = setInterval(() => {
                 if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+                if (Date.now() < freshnessGraceUntil) return;
                 if (!isStatusStale(runtimeMonitorState.lastStatusAtMs)) return;
                 clearInterval(freshnessWatchdog);
                 freshnessWatchdog = null;
