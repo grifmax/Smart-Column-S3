@@ -1,3 +1,9 @@
+## [2.6.48] - 2026-12-26
+
+### Fixed
+
+- Обнаружено после первой заливки 2.6.47 на ESP32-S3: плата перезагружалась с `Stack canary watchpoint triggered (loopTask)` при `NVS: Loading settings...`. Backtrace указывает на `WiFiProfiles::compactProfiles()` → `WiFiProfile()`: временный массив `WiFiProfile compacted[8]` занимал около 1,7 КБ стека `loopTask`. Компактирование Wi-Fi-профилей переписано на месте, без временного массива; `saveWiFiProfilesToNvs()` больше не копирует весь `WiFiSettings` на стек, а сериализует валидные уникальные профили из исходной структуры. (deepseek)
+
 ## [2.6.47] - 2026-12-24
 
 ### Changed

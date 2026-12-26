@@ -170,13 +170,25 @@ void loadWiFiProfilesFromNvs(WiFiSettings& wifi) {
 }
 
 bool saveWiFiProfilesToNvs(const WiFiSettings& source) {
-    WiFiSettings wifi = source;
-    WiFiProfiles::compactProfiles(wifi);
-
     JsonDocument doc;
     JsonArray profiles = doc["profiles"].to<JsonArray>();
-    for (uint8_t i = 0; i < wifi.profileCount && i < WIFI_MAX_PROFILES; ++i) {
-        const WiFiProfile& profile = wifi.profiles[i];
+    uint8_t emittedIndices[WIFI_MAX_PROFILES] = {};
+    uint8_t emitted = 0;
+    const uint8_t count = source.profileCount > WIFI_MAX_PROFILES
+                              ? WIFI_MAX_PROFILES
+                              : source.profileCount;
+    for (uint8_t i = 0; i < count; ++i) {
+        const WiFiProfile& profile = source.profiles[i];
+        if (!profile.enabled || profile.ssid[0] == '\0') continue;
+        bool duplicate = false;
+        for (uint8_t j = 0; j < emitted; ++j) {
+            if (strcmp(source.profiles[emittedIndices[j]].ssid, profile.ssid) == 0) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate || emitted >= WIFI_MAX_PROFILES) continue;
+        emittedIndices[emitted++] = i;
         JsonObject item = profiles.add<JsonObject>();
         item["enabled"] = profile.enabled;
         item["ssid"] = profile.ssid;

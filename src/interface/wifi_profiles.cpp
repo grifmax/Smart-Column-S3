@@ -119,11 +119,8 @@ bool getProfileBySsid(const WiFiSettings& wifi, const char* ssid, WiFiProfile& o
 }
 
 void compactProfiles(WiFiSettings& wifi) {
-  WiFiProfile compacted[WIFI_MAX_PROFILES];
-  for (uint8_t i = 0; i < WIFI_MAX_PROFILES; ++i) {
-    clearProfile(compacted[i]);
-  }
-
+  // Compact in place. A temporary WiFiProfile[8] costs ~1.7 KB of loopTask
+  // stack, which overflowed the stack during NVS settings loading on boot.
   uint8_t next = 0;
   const uint8_t count = (wifi.profileCount > WIFI_MAX_PROFILES) ? WIFI_MAX_PROFILES : wifi.profileCount;
   for (uint8_t i = 0; i < count && next < WIFI_MAX_PROFILES; ++i) {
@@ -132,19 +129,19 @@ void compactProfiles(WiFiSettings& wifi) {
 
     bool duplicate = false;
     for (uint8_t j = 0; j < next; ++j) {
-      if (strcmp(compacted[j].ssid, profile.ssid) == 0) {
+      if (strcmp(wifi.profiles[j].ssid, profile.ssid) == 0) {
         duplicate = true;
         break;
       }
     }
     if (duplicate) continue;
 
-    compacted[next] = profile;
+    if (next != i) wifi.profiles[next] = profile;
     ++next;
   }
 
-  for (uint8_t i = 0; i < WIFI_MAX_PROFILES; ++i) {
-    wifi.profiles[i] = compacted[i];
+  for (uint8_t i = next; i < WIFI_MAX_PROFILES; ++i) {
+    clearProfile(wifi.profiles[i]);
   }
   wifi.profileCount = next;
 }
