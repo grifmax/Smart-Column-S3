@@ -1212,7 +1212,7 @@ bool buildProcessPreflight(JsonDocument &doc, Mode mode, const char *modeStr,
   const bool alarmActive =
       g_state.currentAlarm.type != AlarmType::NONE && !allowDemoSensorFailure;
   const bool loggingReady =
-      Logger::isSessionActive() || LittleFS.exists(LOG_FILE_PREFIX);
+      Logger::isSessionActive() || LittleFS.exists(LOG_DIR_PATH);
   const bool coolingRelevant = isCoolingRelevantForMode(mode);
   const bool recipeProfileRelevant =
       mode == Mode::RECTIFICATION || mode == Mode::MANUAL_RECT ||

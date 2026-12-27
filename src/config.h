@@ -11,7 +11,7 @@
 // ВЕРСИЯ ПРОШИВКИ
 // =============================================================================
 
-#define FIRMWARE_VERSION "2.6.48"
+#define FIRMWARE_VERSION "2.6.49"
 #define FW_NAME "Smart-Column-S3"
 #define FW_VERSION FIRMWARE_VERSION
 #define FW_DATE __DATE__
@@ -378,7 +378,8 @@
 // SPIFFS / LittleFS
 // =============================================================================
 
-#define LOG_FILE_PREFIX "/logs/"
+#define LOG_DIR_PATH "/logs"
+#define LOG_FILE_PREFIX LOG_DIR_PATH "/"
 #define LOG_FILE_EXT ".csv"
 #define LOG_MAX_SIZE_BYTES 1048576 // 1 МБ на файл
 #define LOG_MAX_FILES 10

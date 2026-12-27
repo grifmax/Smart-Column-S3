@@ -102,10 +102,19 @@ void buildLogFilename(char* buffer, size_t bufferSize) {
            millis(), LOG_FILE_EXT);
 }
 
+bool ensureLogDirectory() {
+  // LittleFS VFS treats a trailing slash as a missing file path, so mkdir
+  // and directory opens must use "/logs" while file names use "/logs/...".
+  if (LittleFS.exists(LOG_DIR_PATH)) return true;
+  if (LittleFS.mkdir(LOG_DIR_PATH)) return true;
+  LOG_E("Logger: Failed to create log directory %s", LOG_DIR_PATH);
+  return false;
+}
+
 void enforceRotation() {
   LOG_I("Logger: Checking for log rotation...");
 
-  File root = LittleFS.open(LOG_FILE_PREFIX);
+  File root = LittleFS.open(LOG_DIR_PATH);
   if (!root || !root.isDirectory()) {
     return;
   }
@@ -434,9 +443,7 @@ bool init() {
     return false;
   }
 
-  if (!LittleFS.exists(LOG_FILE_PREFIX)) {
-    LittleFS.mkdir(LOG_FILE_PREFIX);
-  }
+  if (!ensureLogDirectory()) LOG_W("Logger: File logging unavailable");
 
   LOG_I("Logger: Ready");
   return true;
@@ -445,6 +452,12 @@ bool init() {
 void startSession() {
   if (currentLogFile) {
     currentLogFile.close();
+  }
+
+  if (!ensureLogDirectory()) {
+    LOG_E("Logger: Log directory unavailable; session not started");
+    currentFilename[0] = '\0';
+    return;
   }
 
   // Ротация перед созданием нового файла (Analysis Step 15)
@@ -552,7 +565,7 @@ void logf(uint8_t level, const char* format, ...) {
 
 String getLogsList() {
   String result = "[";
-  File root = LittleFS.open(LOG_FILE_PREFIX);
+  File root = LittleFS.open(LOG_DIR_PATH);
 
   if (!root || !root.isDirectory()) {
     return "[]";

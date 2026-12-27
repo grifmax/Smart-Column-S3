@@ -1,3 +1,9 @@
+## [2.6.49] - 2026-12-27
+
+### Fixed
+
+- После заливки чистой LittleFS 2.6.48 плата писала в лог `open(): /littlefs/logs/ does not exist, no permits for creation`: `Logger::init()` вызывал `LittleFS.exists()/mkdir()` с путём `"/logs/"` (с завершающим слэшем), который VFS трактует как файл. Введён `LOG_DIR_PATH "/logs"` для операций с каталогом (`exists`, `mkdir`, `open`), а `LOG_FILE_PREFIX` теперь определён как `LOG_DIR_PATH "/"` для имён файлов. Добавлен `ensureLogDirectory()` с проверкой результата и повторным вызовом перед стартом сессии; preflight логирования и листинг логов используют непротиворечивый путь. Источник-тест `scripts/test_log_directory_path.py` фиксирует контракт. На плату 2.6.49 пока не заливалась. (deepseek)
+
 ## [2.6.48] - 2026-12-26
 
 ### Fixed
