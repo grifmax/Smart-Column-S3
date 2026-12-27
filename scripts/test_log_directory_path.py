@@ -24,6 +24,7 @@ def main():
     assert "LittleFS.mkdir(LOG_FILE_PREFIX)" not in logger
     assert "LittleFS.open(LOG_FILE_PREFIX)" not in logger
     assert "LittleFS.exists(LOG_FILE_PREFIX)" not in logger
+    assert "LittleFS.exists(LOG_DIR_PATH)" not in logger, "exists() logs E on a missing dir"
     assert "LittleFS.mkdir(LOG_DIR_PATH)" in logger
     assert "LittleFS.open(LOG_DIR_PATH)" in logger
     assert logger.count("ensureLogDirectory()") >= 3, "init/start/helper calls expected"
@@ -32,7 +33,7 @@ def main():
     shared = (ROOT / "src/interface/webserver_shared.cpp").read_text(encoding="utf-8")
     assert "LittleFS.exists(LOG_FILE_PREFIX)" not in shared
     assert "LittleFS.exists(LOG_DIR_PATH)" in shared
-    print("PASS: log directory path contract (5 checks)")
+    print("PASS: log directory path contract (6 checks)")
     return 0
 
 

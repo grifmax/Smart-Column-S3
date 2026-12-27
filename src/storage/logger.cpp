@@ -103,9 +103,10 @@ void buildLogFilename(char* buffer, size_t bufferSize) {
 }
 
 bool ensureLogDirectory() {
-  // LittleFS VFS treats a trailing slash as a missing file path, so mkdir
-  // and directory opens must use "/logs" while file names use "/logs/...".
-  if (LittleFS.exists(LOG_DIR_PATH)) return true;
+  // VFSImpl::mkdir is idempotent and returns true for an existing directory.
+  // Do not call LittleFS.exists() first: LittleFSImpl::exists() calls
+  // open(path, "r", false), which logs an E error for the missing directory.
+  // Directory operations use "/logs"; file names use "/logs/...".
   if (LittleFS.mkdir(LOG_DIR_PATH)) return true;
   LOG_E("Logger: Failed to create log directory %s", LOG_DIR_PATH);
   return false;
