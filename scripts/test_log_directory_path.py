@@ -30,10 +30,17 @@ def main():
     assert logger.count("ensureLogDirectory()") >= 3, "init/start/helper calls expected"
     assert "Failed to create log directory" in logger
 
+    history = (ROOT / "src/history.cpp").read_text(encoding="utf-8")
+    assert "LittleFS.exists(HISTORY_DIR)" not in history
+    assert "LittleFS.mkdir(HISTORY_DIR)" in history
+    profiles = (ROOT / "src/profiles.cpp").read_text(encoding="utf-8")
+    assert "LittleFS.exists(PROFILES_DIR)" not in profiles
+    assert "LittleFS.mkdir(PROFILES_DIR)" in profiles
+
     shared = (ROOT / "src/interface/webserver_shared.cpp").read_text(encoding="utf-8")
     assert "LittleFS.exists(LOG_FILE_PREFIX)" not in shared
     assert "LittleFS.exists(LOG_DIR_PATH)" in shared
-    print("PASS: log directory path contract (6 checks)")
+    print("PASS: first-boot directory creation contract (9 checks)")
     return 0
 
 

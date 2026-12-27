@@ -1,3 +1,9 @@
+## [2.6.51] - 2026-12-27
+
+### Fixed
+
+- Первый старт с чистой ФС больше не пишет `E vfs_api.cpp:105` для `/history` и `/profiles`: `initHistory()` и `initProfiles()` вызывают идемпотентный `LittleFS.mkdir(dir)` напрямую, без предварительного `LittleFS.exists()`, который в LittleFSImpl открывает отсутствующий путь и логирует ошибку. Проверка контракта расширена в `scripts/test_log_directory_path.py`. (deepseek)
+
 ## [2.6.50] - 2026-12-27
 
 ### Fixed

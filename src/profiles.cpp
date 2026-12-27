@@ -1002,13 +1002,11 @@ bool initProfiles() {
         return false;
     }
 
-    // Проверить существование директории /profiles
-    if (!LittleFS.exists(PROFILES_DIR)) {
-        Serial.println("Создание директории /profiles");
-        if (!LittleFS.mkdir(PROFILES_DIR)) {
-            Serial.println("Ошибка: не удалось создать директорию /profiles");
-            return false;
-        }
+    // mkdir is idempotent; exists() would log a VFS E error for the missing
+    // path on the first boot with a clean filesystem.
+    if (!LittleFS.mkdir(PROFILES_DIR)) {
+        Serial.println("Ошибка: не удалось создать директорию /profiles");
+        return false;
     }
 
     // Загрузить встроенные рецепты если их нет

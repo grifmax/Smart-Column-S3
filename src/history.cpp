@@ -136,13 +136,12 @@ bool initHistory() {
         return false;
     }
 
-    // Проверить существование директории /history
-    if (!LittleFS.exists(HISTORY_DIR)) {
-        Serial.println("Создание директории /history");
-        if (!LittleFS.mkdir(HISTORY_DIR)) {
-            Serial.println("Ошибка: не удалось создать директорию /history");
-            return false;
-        }
+    // VFSImpl::mkdir returns true for an existing directory. Calling exists()
+    // first would make LittleFSImpl open the missing path and log an E error
+    // on the first boot with a clean filesystem.
+    if (!LittleFS.mkdir(HISTORY_DIR)) {
+        Serial.println("Ошибка: не удалось создать директорию /history");
+        return false;
     }
 
     // Провести ротацию файлов (удалить лишние)
